@@ -13,9 +13,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  SWIFT_MODULE_CACHE: ${{ runner.temp }}/mutagen-module-cache
-
 jobs:
   format:
     name: Format check

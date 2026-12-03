@@ -17,9 +17,6 @@ concurrency:
 permissions:
   contents: write
 
-env:
-  SWIFT_MODULE_CACHE: ${{ runner.temp }}/mutagen-module-cache
-
 jobs:
   release:
     name: Build and publish
