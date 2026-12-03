@@ -1,0 +1,119 @@
+import Foundation
+import MutagenCore
+
+func checkProjects(_ checks: CheckRunner) {
+  checks.test("project draft generates valid YAML") {
+    var draft = ProjectDraft()
+    draft.directory = "/tmp/example-project"
+    draft.alphaURL = "/tmp/example-project/alpha"
+    draft.betaURL = "deploy@example.com:/srv/alpha"
+    draft.mode = .twoWayResolved
+    draft.ignore = "node_modules, *.log"
+    draft.includeForward = true
+    draft.forwardSource = "tcp:localhost:5432"
+    draft.forwardDestination = "deploy@example.com:tcp:localhost:5432"
+    let yaml = draft.yaml
+    try checks.expect(yaml.contains("sync:"), "sync section")
+    try checks.expect(yaml.contains("    mode: \"two-way-resolved\""), "mode")
+    try checks.expect(yaml.contains("        - \"node_modules\""), "ignore path")
+    try checks.expect(yaml.contains("forward:"), "forward section")
+    try checks.expect(yaml.contains("    source: \"tcp:localhost:5432\""), "forward source")
+  }
+
+  checks.test("project draft writes a file and refuses silent overwrite") {
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("MutagenProjectChecks-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    var draft = ProjectDraft()
+    draft.directory = root.path
+    draft.alphaURL = root.appendingPathComponent("alpha").path
+    draft.betaURL = root.appendingPathComponent("beta").path
+    let path = try draft.write()
+    try checks.expect(FileManager.default.fileExists(atPath: path), "file exists")
+    try checks.expectThrows {
+      _ = try draft.write()
+    }
+    draft.overwriteExisting = true
+    _ = try draft.write()
+  }
+
+  checks.test("project discovery finds configurations and lock state") {
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("MutagenProjectDiscovery-\(UUID().uuidString)")
+    let aurora = root.appendingPathComponent("aurora")
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: aurora, withIntermediateDirectories: true)
+    try "sync: {}\n".write(
+      to: aurora.appendingPathComponent("mutagen.yml"), atomically: true, encoding: .utf8)
+
+    let stopped = ProjectDiscovery.discover(searchRoots: [root.path], maximumDepth: 2)
+    try checks.equal(stopped.count, 1, "configuration count")
+    try checks.equal(stopped[0].name, "aurora", "project name")
+    try checks.equal(stopped[0].isRunning, false, "missing lock means stopped")
+    try checks.equal(stopped[0].identifier, nil, "stopped identifier")
+
+    try "proj_demo\n".write(
+      to: aurora.appendingPathComponent("mutagen.yml.lock"), atomically: true, encoding: .utf8)
+    let running = ProjectDiscovery.discover(searchRoots: [root.path], maximumDepth: 2)
+    try checks.equal(running[0].isRunning, true, "lock means running")
+    try checks.equal(running[0].identifier, "proj_demo", "running identifier")
+  }
+
+  checks.test("project catalog attaches labeled sessions") {
+    let configuration = MutagenProjectConfiguration(
+      directory: "/tmp/aurora",
+      name: "aurora",
+      configurationPath: "/tmp/aurora/mutagen.yml",
+      identifier: "proj_demo",
+      isRunning: true,
+      configurationText: "sync: {}\n"
+    )
+    let label = [MutagenProjectLabel.key: "proj_demo"]
+    let sync = SyncSession(
+      identifier: "sync_1",
+      name: "aurora-code",
+      labels: label,
+      paused: true,
+      status: .watching,
+      alpha: SyncEndpoint(transport: .local, path: "/tmp/alpha", connected: true),
+      beta: SyncEndpoint(transport: .local, path: "/tmp/beta", connected: true),
+      creationTime: "2026-12-03T10:00:00Z"
+    )
+    let forward = ForwardingSession(
+      identifier: "fwrd_1",
+      name: "aurora-web",
+      labels: label,
+      paused: true,
+      status: .forwarding,
+      source: ForwardingEndpoint(
+        transport: .local, endpoint: "tcp:localhost:8080", connected: false),
+      destination: ForwardingEndpoint(
+        transport: .ssh, host: "example.com", port: 22,
+        endpoint: "tcp:localhost:80", connected: false)
+    )
+
+    let projects = ProjectCatalog.build(
+      configurations: [configuration], syncSessions: [sync], forwardingSessions: [forward])
+    try checks.equal(projects.count, 1, "project count")
+    try checks.equal(projects[0].syncCount, 1, "sync count")
+    try checks.equal(projects[0].forwardCount, 1, "forward count")
+    try checks.equal(projects[0].sessionIdentifiers.sorted(), ["fwrd_1", "sync_1"], "identifiers")
+  }
+
+  checks.test("project catalog surfaces orphaned project sessions") {
+    let sync = SyncSession(
+      identifier: "sync_orphan",
+      name: "orphan-sync",
+      labels: [MutagenProjectLabel.key: "proj_orphan"],
+      status: .watching,
+      alpha: SyncEndpoint(transport: .local, path: "/tmp/alpha", connected: true),
+      beta: SyncEndpoint(transport: .local, path: "/tmp/beta", connected: true)
+    )
+    let projects = ProjectCatalog.build(
+      configurations: [], syncSessions: [sync], forwardingSessions: [])
+    try checks.equal(projects.count, 1, "orphan project count")
+    try checks.equal(projects[0].name, "proj_orphan", "orphan name")
+    try checks.equal(projects[0].syncCount, 1, "orphan sync count")
+    try checks.equal(projects[0].isRunning, true, "orphan is running")
+  }
+}

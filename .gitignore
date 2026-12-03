@@ -1,0 +1,36 @@
+# macOS
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved.bak
+
+# App bundles, demo daemons, rendered previews and other build output
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# Upstream Mutagen checkout used as a reference only
+references/mutagen/
+
+# Editors and local tooling
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Local secrets and logs
+.env
+.env.*
+!.env.example
+*.log
+
+# Temporary archives produced by release jobs
+MutagenApp-*.zip
+MutagenApp-*.zip.sha256
+

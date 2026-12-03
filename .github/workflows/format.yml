@@ -1,0 +1,50 @@
+name: Auto Format
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - "Sources/**"
+      - "Tests/**"
+      - "Tools/**"
+      - ".swift-format"
+
+concurrency:
+  group: format-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    name: Apply swift-format
+    runs-on: macos-15
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Ensure swift-format is available
+        run: |
+          if ! command -v swift-format >/dev/null 2>&1 \
+            && ! xcrun --find swift-format >/dev/null 2>&1; then
+            brew install swift-format
+          fi
+
+      - name: Format the sources
+        run: ./build-script.sh fmt
+
+      - name: Commit formatting changes
+        run: |
+          if git diff --quiet -- Sources Tests Tools; then
+            echo "Sources are already formatted."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Sources Tests Tools
+          git commit -m "style: apply swift-format"
+          git push

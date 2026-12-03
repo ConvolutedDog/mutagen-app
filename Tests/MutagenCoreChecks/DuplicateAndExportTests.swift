@@ -1,0 +1,222 @@
+import Foundation
+import MutagenCore
+
+func checkDuplicatesAndExports(_ checks: CheckRunner) {
+  func makeSync(
+    id: String = "sync_1",
+    name: String,
+    alpha: String,
+    beta: String
+  ) -> SyncSession {
+    SyncSession(
+      identifier: id,
+      name: name,
+      status: .watching,
+      alpha: SyncEndpoint(transport: .local, path: alpha, connected: true),
+      beta: SyncEndpoint(transport: .ssh, host: "example.com", path: beta, connected: true)
+    )
+  }
+
+  checks.test("duplicate sync name is rejected") {
+    let session = makeSync(name: "website", alpha: "/tmp/a", beta: "/srv/a")
+    let message = DuplicateCheck.syncDuplicateMessage(
+      name: "Website", alpha: "/tmp/b", beta: "/srv/b", sessions: [session])
+    try checks.expect(message?.contains("website") == true, "mentions the existing session")
+  }
+
+  checks.test("duplicate sync endpoints are rejected in either order") {
+    let session = makeSync(name: "website", alpha: "/tmp/a", beta: "/srv/a")
+    let same = DuplicateCheck.syncDuplicateMessage(
+      name: "other", alpha: "/tmp/a/", beta: "example.com:/srv/a", sessions: [session])
+    try checks.expect(same != nil, "same endpoints")
+    let reversed = DuplicateCheck.syncDuplicateMessage(
+      name: "other", alpha: "example.com:/srv/a", beta: "/tmp/a", sessions: [session])
+    try checks.expect(reversed != nil, "reversed endpoints")
+    let distinct = DuplicateCheck.syncDuplicateMessage(
+      name: "other", alpha: "/tmp/c", beta: "/srv/c", sessions: [session])
+    try checks.expect(distinct == nil, "distinct endpoints")
+  }
+
+  checks.test("duplicate forwarding listener is rejected") {
+    let forward = ForwardingSession(
+      identifier: "fwrd_1",
+      name: "postgres",
+      status: .forwarding,
+      source: ForwardingEndpoint(
+        transport: .local, endpoint: "tcp:localhost:5432", connected: true),
+      destination: ForwardingEndpoint(
+        transport: .ssh, host: "example.com", port: 22,
+        endpoint: "tcp:localhost:5432", connected: true)
+    )
+    let message = DuplicateCheck.forwardingDuplicateMessage(
+      name: "other",
+      source: "tcp:127.0.0.1:5432",
+      destination: "other@example.com:22:tcp:localhost:5432",
+      sessions: [forward]
+    )
+    try checks.expect(message?.contains("already listens") == true, "port conflict")
+  }
+
+  checks.test("duplicate forwarding name is rejected") {
+    let forward = ForwardingSession(
+      identifier: "fwrd_1",
+      name: "postgres",
+      status: .forwarding,
+      source: ForwardingEndpoint(
+        transport: .local, endpoint: "tcp:localhost:5432", connected: true),
+      destination: ForwardingEndpoint(
+        transport: .ssh, host: "example.com", port: 22,
+        endpoint: "tcp:localhost:5432", connected: true)
+    )
+    let message = DuplicateCheck.forwardingDuplicateMessage(
+      name: "Postgres",
+      source: "tcp:localhost:9999",
+      destination: "example.com:22:tcp:localhost:99",
+      sessions: [forward]
+    )
+    try checks.expect(message?.contains("already exists") == true, "name conflict")
+  }
+
+  checks.test("duplicate project folder is rejected") {
+    let project = MutagenProject(
+      id: "/tmp/aurora/mutagen.yml",
+      name: "aurora",
+      path: "/tmp/aurora",
+      syncCount: 1,
+      forwardCount: 0,
+      lastRun: "",
+      configurationPath: "/tmp/aurora/mutagen.yml",
+      isRunning: false
+    )
+    let exists = DuplicateCheck.projectDuplicateMessage(
+      directory: "/tmp/aurora/", projects: [project], registeredDirectories: [])
+    try checks.expect(exists?.contains("already used") == true, "known project")
+
+    let registered = DuplicateCheck.projectDuplicateMessage(
+      directory: "/tmp/other", projects: [], registeredDirectories: ["/tmp/other/"])
+    try checks.expect(registered != nil, "registered directory")
+  }
+
+  checks.test("editing a session does not conflict with itself") {
+    let session = makeSync(name: "website", alpha: "/tmp/a", beta: "/srv/a")
+    let message = DuplicateCheck.syncDuplicateMessage(
+      name: "website",
+      alpha: "/tmp/a",
+      beta: "example.com:/srv/a",
+      sessions: [session],
+      excluding: session.identifier
+    )
+    try checks.expect(message == nil, "self is excluded")
+  }
+
+  checks.test("restoring an archived session checks endpoints") {
+    let live = makeSync(name: "other", alpha: "/tmp/a", beta: "/srv/a")
+    let archived = ArchivedSession(
+      identifier: "archived_1",
+      name: "an-old-name",
+      alpha: "/tmp/a",
+      beta: "example.com:/srv/a",
+      mode: "two-way-safe"
+    )
+    let message = DuplicateCheck.archivedDuplicateMessage(archived, sessions: [live])
+    try checks.expect(message != nil, "same endpoints")
+  }
+
+  checks.test("home-relative and absolute endpoints are equivalent") {
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    let relative = DuplicateCheck.canonicalEndpoint("~/Sites/aurora")
+    let absolute = DuplicateCheck.canonicalEndpoint(home + "/Sites/aurora")
+    try checks.equal(relative, absolute, "tilde expansion")
+  }
+
+  checks.test("plural counts use the right noun") {
+    try checks.equal(Format.plural(0, "session"), "0 sessions", "zero")
+    try checks.equal(Format.plural(1, "session"), "1 session", "one")
+    try checks.equal(Format.plural(2, "port"), "2 ports", "many")
+  }
+
+  checks.test("session and forward export as project YAML") {
+    let sync = makeSync(name: "website", alpha: "/tmp/a", beta: "/srv/a")
+    let syncYAML = YAMLExport.sync(session: sync)
+    try checks.expect(syncYAML.contains("sync:"), "sync section")
+    try checks.expect(syncYAML.contains("\"website\":"), "session name")
+    try checks.expect(syncYAML.contains("alpha: \"/tmp/a\""), "alpha")
+    try checks.expect(syncYAML.contains("beta: \"example.com:/srv/a\""), "beta")
+
+    let forward = ForwardingSession(
+      identifier: "fwrd_1",
+      name: "postgres",
+      status: .forwarding,
+      source: ForwardingEndpoint(
+        transport: .local, endpoint: "tcp:localhost:5432", connected: true),
+      destination: ForwardingEndpoint(
+        transport: .ssh, host: "example.com", port: 22,
+        endpoint: "tcp:localhost:5432", connected: true)
+    )
+    let forwardYAML = YAMLExport.forwarding(session: forward)
+    try checks.expect(forwardYAML.contains("forward:"), "forward section")
+    try checks.expect(forwardYAML.contains("\"postgres\":"), "forward name")
+    try checks.expect(forwardYAML.contains("source: \"tcp:localhost:5432\""), "source")
+  }
+
+  checks.test("archived session exports the saved recipe") {
+    let archived = ArchivedSession(
+      identifier: "archived_1",
+      name: "archive-site",
+      alpha: "/tmp/alpha",
+      beta: "deploy@example.com:/srv/alpha",
+      mode: "one-way-safe",
+      ignorePaths: ["build"],
+      ignoreVCS: true
+    )
+    let yaml = YAMLExport.sync(archived: archived)
+    try checks.expect(yaml.contains("\"archive-site\":"), "name")
+    try checks.expect(yaml.contains("mode: \"one-way-safe\""), "mode")
+    try checks.expect(yaml.contains("- \"build\""), "ignore path")
+  }
+
+  checks.test("YAML export maps advanced options to valid keys") {
+    var advanced = SyncAdvancedOptions()
+    advanced.maxEntryCount = "500000"
+    advanced.compression = "zstandard"
+    advanced.ignoreSyntax = "docker"
+    advanced.watchMode = "force-poll"
+    advanced.watchPollingInterval = "10"
+    let archived = ArchivedSession(
+      identifier: "archived_1",
+      name: "advanced",
+      alpha: "/tmp/a",
+      beta: "/tmp/b",
+      mode: "two-way-safe",
+      advanced: advanced
+    )
+    let yaml = YAMLExport.sync(archived: archived)
+    try checks.expect(yaml.contains("maxEntryCount: 500000"), "numeric entry count")
+    try checks.expect(
+      yaml.contains("compression:\n      algorithm: \"zstandard\""), "compression block")
+    try checks.expect(yaml.contains("syntax: \"docker\""), "ignore syntax")
+    try checks.expect(yaml.contains("pollingInterval: 10"), "numeric interval")
+  }
+
+  checks.test("project export uses the stored configuration") {
+    let project = MutagenProject(
+      id: "/tmp/aurora/mutagen.yml",
+      name: "aurora",
+      path: "/tmp/aurora",
+      syncCount: 1,
+      forwardCount: 0,
+      lastRun: "",
+      configurationPath: "/tmp/aurora/mutagen.yml",
+      isRunning: false,
+      configurationText: "sync:\n  code:\n    alpha: \"/tmp/a\"\n"
+    )
+    try checks.equal(
+      YAMLExport.project(project), "sync:\n  code:\n    alpha: \"/tmp/a\"\n", "stored YAML")
+
+    var missing = project
+    missing.configurationText = nil
+    try checks.expect(
+      YAMLExport.project(missing).contains("No mutagen.yml"),
+      "placeholder for missing configuration")
+  }
+}

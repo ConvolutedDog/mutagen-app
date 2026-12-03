@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  SWIFT_MODULE_CACHE: ${{ runner.temp }}/mutagen-module-cache
+
+jobs:
+  format:
+    name: Format check
+    runs-on: macos-15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Show the Swift toolchain
+        run: swift --version
+
+      - name: Ensure swift-format is available
+        run: |
+          if ! command -v swift-format >/dev/null 2>&1 \
+            && ! xcrun --find swift-format >/dev/null 2>&1; then
+            brew install swift-format
+          fi
+
+      - name: Check Swift formatting
+        run: ./build-script.sh fmt --check
+
+  test:
+    name: Unit checks
+    runs-on: macos-15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Show the Swift toolchain
+        run: swift --version
+
+      - name: Run the dependency-free test suite
+        run: ./build-script.sh test
+
+  build:
+    name: Release build
+    needs: [format, test]
+    runs-on: macos-15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Show the Swift toolchain
+        run: swift --version
+
+      - name: Test and build the release configuration
+        run: ./build-script.sh check release
+
+      - name: Package the app bundle
+        run: ./build-script.sh bundle release
+
+      - name: Archive the app bundle
+        run: ditto -c -k --keepParent build/MutagenApp.app MutagenApp-release.zip
+
+      - name: Upload the app bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: MutagenApp-release
+          path: MutagenApp-release.zip
+          if-no-files-found: error
+
+  smoke:
+    name: Demo smoke test
+    needs: [test]
+    runs-on: macos-15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install Mutagen
+        run: |
+          if ! command -v mutagen >/dev/null 2>&1; then
+            brew tap mutagen-io/mutagen >/dev/null 2>&1 || true
+            brew trust mutagen-io/mutagen >/dev/null 2>&1 || true
+            brew install mutagen-io/mutagen/mutagen
+          fi
+          mutagen --version
+
+      - name: Seed and verify an isolated daemon
+        run: ./build-script.sh smoke
