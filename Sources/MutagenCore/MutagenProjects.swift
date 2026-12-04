@@ -116,13 +116,14 @@ public enum ProjectDiscovery {
   public static let lockFileName = configurationFileName + ".lock"
 
   /// The directories that are scanned for projects by default.
+  ///
+  /// These are only a convenience for conventional workspace layouts. Projects
+  /// started with `mutagen project start -f <anywhere>` are resolved by lock
+  /// content (Spotlight), not by guessing personal folders such as Downloads.
   public static var defaultSearchRoots: [String] {
     let home = FileManager.default.homeDirectoryForCurrentUser.path
     var roots = [FileManager.default.currentDirectoryPath]
     roots.append(contentsOf: [
-      home + "/Desktop",
-      home + "/Downloads",
-      home + "/Documents",
       home + "/Projects",
       home + "/Developer",
       home + "/Development",
@@ -133,9 +134,6 @@ public enum ProjectDiscovery {
       home + "/workspace",
       home + "/work",
       home + "/repos",
-      home + "/Github",
-      home + "/Desktop/Github",
-      home + "/Documents/Github",
     ])
     return roots
   }
@@ -213,16 +211,53 @@ public enum ProjectDiscovery {
   }
 
   /// Locates the configuration whose lock file stores `identifier`.
+  ///
+  /// Resolution order:
+  /// 1. Machine-wide lock lookup via `lockLocator` (Spotlight by default), so
+  ///    `mutagen project start -f` works no matter where the YAML lives.
+  /// 2. Directory scan of `searchRoots` / registered project folders.
   public static func resolveConfiguration(
     matchingIdentifier identifier: String,
     searchRoots: [String] = defaultSearchRoots,
     maximumDepth: Int = 4,
-    fileManager: FileManager = .default
+    fileManager: FileManager = .default,
+    lockLocator: any ProjectLockLocator = SpotlightProjectLockLocator()
   ) -> MutagenProjectConfiguration? {
     let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return nil }
+
+    for lockPath in lockLocator.locateLockPaths(containingIdentifier: trimmed) {
+      if let configuration = configuration(
+        fromLockPath: lockPath, expectedIdentifier: trimmed, fileManager: fileManager)
+      {
+        return configuration
+      }
+    }
+
     return discover(searchRoots: searchRoots, maximumDepth: maximumDepth, fileManager: fileManager)
       .first { $0.identifier == trimmed }
+  }
+
+  /// Builds a configuration from a `<yaml>.lock` path when the lock body matches.
+  public static func configuration(
+    fromLockPath lockPath: String,
+    expectedIdentifier: String? = nil,
+    fileManager: FileManager = .default
+  ) -> MutagenProjectConfiguration? {
+    let standardizedLock = (lockPath as NSString).standardizingPath
+    guard standardizedLock.hasSuffix(".lock") else { return nil }
+    let configurationPath = String(standardizedLock.dropLast(".lock".count))
+    let configurationURL = URL(fileURLWithPath: configurationPath)
+    let directory = configurationURL.deletingLastPathComponent()
+    let fileName = configurationURL.lastPathComponent
+    guard let configuration = configuration(
+      named: fileName, in: directory, fileManager: fileManager)
+    else { return nil }
+    if let expectedIdentifier {
+      let trimmed = expectedIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard configuration.identifier == trimmed else { return nil }
+    }
+    return configuration
   }
 
   /// Reads every recognizable project configuration in a directory.
@@ -324,7 +359,8 @@ public enum ProjectCatalog {
     configurations: [MutagenProjectConfiguration],
     syncSessions: [SyncSession],
     forwardingSessions: [ForwardingSession],
-    orphanSearchRoots: [String] = ProjectDiscovery.defaultSearchRoots
+    orphanSearchRoots: [String] = ProjectDiscovery.defaultSearchRoots,
+    lockLocator: any ProjectLockLocator = SpotlightProjectLockLocator()
   ) -> [MutagenProject] {
     var projects: [MutagenProject] = []
     var claimedIdentifiers = Set<String>()
@@ -383,7 +419,9 @@ public enum ProjectCatalog {
       }
       let lastRun = sync.map(\.creationTime).max() ?? ""
       if let resolved = ProjectDiscovery.resolveConfiguration(
-        matchingIdentifier: identifier, searchRoots: orphanSearchRoots),
+        matchingIdentifier: identifier,
+        searchRoots: orphanSearchRoots,
+        lockLocator: lockLocator),
         claimedPaths.insert(resolved.configurationPath).inserted
       {
         projects.append(

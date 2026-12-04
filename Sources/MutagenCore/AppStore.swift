@@ -1468,6 +1468,35 @@ public final class AppStore: ObservableObject {
     reload()
   }
 
+  /// Attaches an arbitrary project YAML (including custom `-f` names) so actions
+  /// like Terminate can pass `--project-file` regardless of where the file lives.
+  public func attachProjectConfiguration(_ project: MutagenProject, configurationPath: String) {
+    let path = (configurationPath as NSString).standardizingPath
+    guard FileManager.default.isReadableFile(atPath: path) else {
+      notify("Could not read \(path).", isError: true)
+      return
+    }
+    let lockText = (try? String(contentsOfFile: path + ".lock", encoding: .utf8))?
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    if let identifier = project.identifier, let lockText, !lockText.isEmpty,
+      lockText != identifier
+    {
+      notify(
+        "That YAML’s lock file belongs to a different project (\(lockText)).",
+        isError: true)
+      return
+    }
+    let directory = (path as NSString).deletingLastPathComponent
+    if !projectDirectories.contains(directory) {
+      projectDirectories.append(directory)
+      persistLocalState()
+    }
+    section = .projects
+    selectedProjectID = path
+    notify("Linked \((path as NSString).lastPathComponent)")
+    reload()
+  }
+
   public func createProject(from draft: ProjectDraft) {
     guard draft.isValid else {
       notify("Choose a folder and fill in the required session fields.", isError: true)

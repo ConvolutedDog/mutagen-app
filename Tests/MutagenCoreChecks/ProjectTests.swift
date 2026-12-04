@@ -62,7 +62,7 @@ func checkProjects(_ checks: CheckRunner) {
   checks.test("project discovery finds custom -f YAML names via lock files") {
     let root = FileManager.default.temporaryDirectory
       .appendingPathComponent("MutagenProjectCustomYAML-\(UUID().uuidString)")
-    let folder = root.appendingPathComponent("Downloads")
+    let folder = root.appendingPathComponent("anywhere")
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let yaml = folder.appendingPathComponent("tvm-latest-sync-test.yml")
@@ -81,18 +81,16 @@ func checkProjects(_ checks: CheckRunner) {
     try checks.equal(found[0].isRunning, true, "custom yaml running")
   }
 
-  checks.test("project catalog resolves orphan configs from lock search") {
+  checks.test("project catalog resolves orphans via machine-wide lock locator") {
     let root = FileManager.default.temporaryDirectory
       .appendingPathComponent("MutagenProjectOrphanResolve-\(UUID().uuidString)")
-    let folder = root.appendingPathComponent("elsewhere")
+    let folder = root.appendingPathComponent("not-a-default-root")
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let yaml = folder.appendingPathComponent("custom-project.yml")
+    let lock = folder.appendingPathComponent("custom-project.yml.lock")
     try "sync: {}\n".write(to: yaml, atomically: true, encoding: .utf8)
-    try "proj_orphan_resolve\n".write(
-      to: folder.appendingPathComponent("custom-project.yml.lock"),
-      atomically: true,
-      encoding: .utf8)
+    try "proj_orphan_resolve\n".write(to: lock, atomically: true, encoding: .utf8)
 
     let sync = SyncSession(
       identifier: "sync_orphan",
@@ -102,11 +100,14 @@ func checkProjects(_ checks: CheckRunner) {
       alpha: SyncEndpoint(transport: .local, path: "/tmp/alpha", connected: true),
       beta: SyncEndpoint(transport: .local, path: "/tmp/beta", connected: true)
     )
+    // Empty search roots: resolution must come from the locator, not Downloads
+    // heuristics or a directory walk.
     let projects = ProjectCatalog.build(
       configurations: [],
       syncSessions: [sync],
       forwardingSessions: [],
-      orphanSearchRoots: [root.path]
+      orphanSearchRoots: [],
+      lockLocator: FixedProjectLockLocator(paths: [lock.path])
     )
     try checks.equal(projects.count, 1, "resolved orphan count")
     try checks.equal(
@@ -114,6 +115,25 @@ func checkProjects(_ checks: CheckRunner) {
     try checks.expect(projects[0].path != "Unknown location", "known path")
     try checks.expect(
       projects[0].configurationText?.contains("sync:") == true, "yaml text loaded")
+  }
+
+  checks.test("project lock path maps to configuration for any folder") {
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("MutagenProjectLockMap-\(UUID().uuidString)")
+    let folder = root.appendingPathComponent("random-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let yaml = folder.appendingPathComponent("from-cli.yml")
+    let lock = folder.appendingPathComponent("from-cli.yml.lock")
+    try "forward: {}\n".write(to: yaml, atomically: true, encoding: .utf8)
+    try "proj_from_cli\n".write(to: lock, atomically: true, encoding: .utf8)
+
+    let configuration = try checks.require(
+      ProjectDiscovery.configuration(
+        fromLockPath: lock.path, expectedIdentifier: "proj_from_cli"),
+      "lock mapping")
+    try checks.equal(configuration.configurationPath, yaml.standardizedFileURL.path, "yaml path")
+    try checks.equal(configuration.identifier, "proj_from_cli", "identifier")
   }
 
   checks.test("project catalog attaches labeled sessions") {

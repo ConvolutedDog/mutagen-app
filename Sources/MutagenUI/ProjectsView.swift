@@ -175,8 +175,18 @@ public struct ProjectDetailView: View {
                 store.terminateProject(project)
               }
             }
-            SecondaryButton(title: "Edit YAML", symbolName: "doc.text") {
-              store.beginEditProject(project)
+            if project.configurationPath == nil {
+              SecondaryButton(title: "Locate YAML", symbolName: "folder") {
+                if let path = FolderPicker.chooseProjectYAML(
+                  title: "Choose the project YAML used with mutagen project start -f")
+                {
+                  store.attachProjectConfiguration(project, configurationPath: path)
+                }
+              }
+            } else {
+              SecondaryButton(title: "Edit YAML", symbolName: "doc.text") {
+                store.beginEditProject(project)
+              }
             }
             projectMenu
           }
