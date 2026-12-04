@@ -136,6 +136,12 @@ helper coverage; verify update error mapping still green.
 - Do not invent App Store packaging.
 - Manual Space / real SSH items stay manual.
 
+## Tasks 1–5 ✅ (executed)
+
+Filtering helpers + forward label/host search; forward YAML sockets; docs/QA
+GitHub-tag alignment; residual audit WIP landed; fmt/test/check/smoke green
+(`77 passed`, smoke `13/4/2`).
+
 ## Still needs you (cannot automate)
 
 - Make the GitHub repo **public** and push a `v0.0.1` tag.
