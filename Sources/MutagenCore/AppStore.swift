@@ -317,6 +317,15 @@ public final class AppStore: ObservableObject {
   /// Sheets present this as an alert so the request can be corrected without
   /// dismissing the editor.
   @Published public var duplicateWarning: String?
+  /// An asynchronous create/edit failure shown inside the active sheet.
+  @Published public var sheetOperationError: String?
+  /// Whether a create/edit sheet is waiting for the daemon.
+  @Published public var isSheetOperationInFlight = false
+  /// Whether the menu-bar status menu is currently open.
+  ///
+  /// Auto-refresh is paused while this is true so SwiftUI does not rebuild the
+  /// `MenuBarExtra` contents underneath the pointer mid-click.
+  @Published public var isMenuBarMenuPresented = false
 
   // MARK: Selection state
 
@@ -491,45 +500,14 @@ public final class AppStore: ObservableObject {
   // MARK: Derived state
 
   public var filteredSyncSessions: [SyncSession] {
-    let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    return syncSessions.filter { session in
-      let matchesFilter: Bool
-      switch filter {
-      case .all:
-        matchesFilter = true
-      case .active:
-        matchesFilter = session.status.isActive
-      case .paused:
-        matchesFilter = session.paused
-      case .attention:
-        matchesFilter = session.needsAttention
-      }
-      guard matchesFilter else { return false }
-      guard !query.isEmpty else { return true }
-      let haystack = [
-        session.name,
-        session.localAlias ?? "",
-        session.identifier,
-        session.alpha.path,
-        session.beta.path,
-        session.alpha.host ?? "",
-        session.beta.host ?? "",
-        session.labels.values.joined(separator: " "),
-      ].joined(separator: " ").lowercased()
-      return haystack.contains(query)
+    syncSessions.filter {
+      SessionListFiltering.matches(sync: $0, filter: filter, query: searchText)
     }
   }
 
   public var filteredForwardingSessions: [ForwardingSession] {
-    let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    return forwardingSessions.filter { session in
-      guard !query.isEmpty else { return true }
-      return [
-        session.name, session.identifier, session.source.endpoint, session.destination.endpoint,
-      ]
-      .joined(separator: " ")
-      .lowercased()
-      .contains(query)
+    forwardingSessions.filter {
+      SessionListFiltering.matches(forward: $0, query: searchText)
     }
   }
 
@@ -569,6 +547,14 @@ public final class AppStore: ObservableObject {
   /// Whether the app is showing live daemon state.
   public var isLive: Bool { dataSource == .live }
 
+  /// Whether the live daemon path is blocked because the Mutagen CLI is missing.
+  ///
+  /// Finder-launched apps inherit a minimal `PATH`, so this is the most common
+  /// first-run failure for people who have not installed Mutagen yet.
+  public var isMutagenMissing: Bool {
+    isLive && !isPreviewData && !backend.isAvailable
+  }
+
   /// Whether this process was launched by `build-script.sh demo`.
   public var isDemoProfile: Bool {
     (ProcessInfo.processInfo.environment["MUTAGEN_APP_PROFILE"] ?? "") == "demo"
@@ -584,24 +570,37 @@ public final class AppStore: ObservableObject {
   // MARK: Loading
 
   /// Re-reads the live state from the daemon.
-  public func reload() {
+  ///
+  /// - Parameter showLoading: When false, background refreshes avoid flipping
+  ///   `isLoading`, which would otherwise republish the whole UI — including
+  ///   the menu-bar status menu — every few seconds.
+  public func reload(showLoading: Bool = true) {
     guard dataSource == .live else { return }
     let backend = self.backend
     let projectSearchRoots = ProjectDiscovery.defaultSearchRoots + projectDirectories
-    isLoading = true
-    loadError = nil
+    if showLoading, !isLoading {
+      isLoading = true
+    }
+    if loadError != nil {
+      loadError = nil
+    }
     Task { [weak self] in
       // The CLI blocks, so it must not run on the main actor.
       let result = await Task.detached(priority: .userInitiated) {
         Result { try backend.load(projectSearchRoots: projectSearchRoots) }
       }.value
       guard let self else { return }
-      self.isLoading = false
+      if self.isLoading {
+        self.isLoading = false
+      }
       switch result {
       case .success(let snapshot):
         self.apply(snapshot)
       case .failure(let error):
-        self.loadError = Self.message(for: error)
+        let message = Self.message(for: error)
+        if self.loadError != message {
+          self.loadError = message
+        }
       }
     }
   }
@@ -630,7 +629,8 @@ public final class AppStore: ObservableObject {
   private func reloadIfIdle() {
     guard !isLoading else { return }
     guard activeSheet == nil else { return }
-    reload()
+    guard !isMenuBarMenuPresented else { return }
+    reload(showLoading: false)
   }
 
   /// Copies the stored display names onto the given sessions.
@@ -656,6 +656,18 @@ public final class AppStore: ObservableObject {
 
   /// Applies a freshly loaded snapshot to the visible state.
   private func apply(_ snapshot: MutagenSnapshot) {
+    let unchanged = SnapshotDiff.isUnchanged(
+      currentSync: syncSessions,
+      currentForwards: forwardingSessions,
+      currentProjects: projects,
+      currentDaemon: daemon,
+      incoming: snapshot
+    )
+
+    if unchanged {
+      return
+    }
+
     syncSessions = snapshot.syncSessions
     forwardingSessions = snapshot.forwardingSessions
     projects = snapshot.projects
@@ -667,19 +679,19 @@ public final class AppStore: ObservableObject {
     // the first session of the section.
     if let selectedSyncID, syncSessions.contains(where: { $0.identifier == selectedSyncID }) {
       // Selection is still valid.
-    } else {
+    } else if selectedSyncID != syncSessions.first?.identifier {
       self.selectedSyncID = syncSessions.first?.identifier
     }
     if let selectedForwardID,
       forwardingSessions.contains(where: { $0.identifier == selectedForwardID })
     {
       // Selection is still valid.
-    } else {
+    } else if selectedForwardID != forwardingSessions.first?.identifier {
       self.selectedForwardID = forwardingSessions.first?.identifier
     }
     if let selectedProjectID, projects.contains(where: { $0.id == selectedProjectID }) {
       // Selection is still valid.
-    } else {
+    } else if selectedProjectID != projects.first?.id {
       self.selectedProjectID = projects.first?.id
     }
   }
@@ -819,6 +831,7 @@ public final class AppStore: ObservableObject {
     draft = SessionDraft()
     showAdvancedOptions = false
     duplicateWarning = nil
+    resetSheetOperation()
     activeSheet = .newSession
   }
 
@@ -828,6 +841,7 @@ public final class AppStore: ObservableObject {
     draft = SessionDraft(session: session)
     showAdvancedOptions = false
     duplicateWarning = nil
+    resetSheetOperation()
     activeSheet = .edit(session)
   }
 
@@ -837,6 +851,7 @@ public final class AppStore: ObservableObject {
     draft = SessionDraft(archived: archived)
     showAdvancedOptions = false
     duplicateWarning = nil
+    resetSheetOperation()
     activeSheet = .editArchived(archived)
   }
 
@@ -845,6 +860,7 @@ public final class AppStore: ObservableObject {
     forwardingDraft = ForwardingDraft()
     showForwardAdvanced = false
     duplicateWarning = nil
+    resetSheetOperation()
     activeSheet = .newForward
   }
 
@@ -854,6 +870,7 @@ public final class AppStore: ObservableObject {
     forwardingDraft = ForwardingDraft(session: session)
     showForwardAdvanced = false
     duplicateWarning = nil
+    resetSheetOperation()
     activeSheet = .editForward(session)
   }
 
@@ -886,6 +903,7 @@ public final class AppStore: ObservableObject {
       syncSessions[index].mode = draft.mode
       syncSessions[index].settings.ignoreVCS = draft.ignoreVCS
       syncSessions[index].settings.ignorePaths = draft.ignorePaths
+      resetSheetOperation()
       activeSheet = nil
       lastActionMessage = "Saved changes to “\(displayName)”"
       return
@@ -900,7 +918,8 @@ public final class AppStore: ObservableObject {
     let alpha = draft.alphaURL
     let beta = draft.betaURL
     let advanced = draft.effectiveAdvanced
-    activeSheet = nil
+    isSheetOperationInFlight = true
+    sheetOperationError = nil
 
     Task { [weak self] in
       let outcome = await Task.detached(priority: .userInitiated) { () -> SessionEditOutcome in
@@ -949,6 +968,8 @@ public final class AppStore: ObservableObject {
       }.value
       guard let self else { return }
       if let identifier = outcome.identifier {
+        self.finishSheetOperation()
+        self.activeSheet = nil
         // The new session carries the name it was created with, so any local
         // alias on the old identifier is no longer needed.
         self.sessionAliases.removeValue(forKey: oldIdentifier)
@@ -959,16 +980,14 @@ public final class AppStore: ObservableObject {
         self.notify("Saved changes to “\(displayName)” — the session was restarted")
         self.reload()
       } else {
-        let message = outcome.errorMessage ?? "The session could not be updated."
-        if outcome.restoredPrevious {
-          self.notify(message, isError: true)
-        } else {
+        var message = outcome.errorMessage ?? "The session could not be updated."
+        if !outcome.restoredPrevious {
           // The daemon rejected both the new configuration and the rollback.
           // Keep the old recipe in the archive so it can be restarted by hand.
           self.archive(oldRecipe)
-          self.notify(
-            "\(message) The previous configuration was saved to Archived.", isError: true)
+          message += " The previous configuration was saved to Archived."
         }
+        self.finishSheetOperation(error: message)
         self.reload()
       }
     }
@@ -1093,6 +1112,19 @@ public final class AppStore: ObservableObject {
 
   // MARK: Duplicate checks
 
+  private func resetSheetOperation() {
+    sheetOperationError = nil
+    isSheetOperationInFlight = false
+  }
+
+  private func finishSheetOperation(error: String? = nil) {
+    isSheetOperationInFlight = false
+    sheetOperationError = error
+    if let error {
+      notify(error, isError: true)
+    }
+  }
+
   /// Returns a warning when a draft would duplicate a live sync session.
   public func syncDuplicateMessage(
     for draft: SessionDraft,
@@ -1176,6 +1208,7 @@ public final class AppStore: ObservableObject {
       selectedSyncID = session.identifier
       section = .sync
       filter = .all
+      resetSheetOperation()
       activeSheet = nil
       lastActionMessage = "Created “\(session.title)”"
       return
@@ -1188,9 +1221,8 @@ public final class AppStore: ObservableObject {
     let alpha = draft.alphaURL
     let beta = draft.betaURL
     let advanced = draft.effectiveAdvanced
-    section = .sync
-    filter = .all
-    activeSheet = nil
+    isSheetOperationInFlight = true
+    sheetOperationError = nil
     Task { [weak self] in
       let result = await Task.detached(priority: .userInitiated) {
         Result {
@@ -1208,13 +1240,17 @@ public final class AppStore: ObservableObject {
       guard let self else { return }
       switch result {
       case .success(let identifier):
+        self.finishSheetOperation()
+        self.activeSheet = nil
+        self.section = .sync
+        self.filter = .all
         if !identifier.isEmpty {
           self.selectedSyncID = identifier
         }
         self.notify("Created “\(displayName.isEmpty ? "sync session" : displayName)”")
         self.reload()
       case .failure(let error):
-        self.notify(Self.message(for: error), isError: true)
+        self.finishSheetOperation(error: Self.message(for: error))
       }
     }
   }
@@ -1299,13 +1335,14 @@ public final class AppStore: ObservableObject {
       forwardingSessions.insert(session, at: 0)
       selectedForwardID = session.identifier
       section = .forwarding
+      resetSheetOperation()
       activeSheet = nil
       lastActionMessage = "Created “\(session.title)”"
       return
     }
     let backend = self.backend
-    section = .forwarding
-    activeSheet = nil
+    isSheetOperationInFlight = true
+    sheetOperationError = nil
     Task { [weak self] in
       let result = await Task.detached(priority: .userInitiated) {
         Result { try backend.createForwardingSession(from: draft) }
@@ -1313,11 +1350,14 @@ public final class AppStore: ObservableObject {
       guard let self else { return }
       switch result {
       case .success(let identifier):
+        self.finishSheetOperation()
+        self.activeSheet = nil
+        self.section = .forwarding
         if !identifier.isEmpty { self.selectedForwardID = identifier }
         self.notify("Created “\(displayName)”")
         self.reload()
       case .failure(let error):
-        self.notify(Self.message(for: error), isError: true)
+        self.finishSheetOperation(error: Self.message(for: error))
       }
     }
   }
@@ -1343,6 +1383,7 @@ public final class AppStore: ObservableObject {
       forwardingSessions[index].paused = draft.paused
       forwardingSessions[index].source = fixtureEndpoint(from: draft.source)
       forwardingSessions[index].destination = fixtureEndpoint(from: draft.destination)
+      resetSheetOperation()
       activeSheet = nil
       lastActionMessage = "Saved changes to “\(displayName)”"
       return
@@ -1351,8 +1392,8 @@ public final class AppStore: ObservableObject {
     let backend = self.backend
     let oldIdentifier = session.identifier
     let oldRecipe = ForwardingDraft(session: session)
-    section = .forwarding
-    activeSheet = nil
+    isSheetOperationInFlight = true
+    sheetOperationError = nil
 
     Task { [weak self] in
       let outcome = await Task.detached(priority: .userInitiated) { () -> SessionEditOutcome in
@@ -1381,12 +1422,15 @@ public final class AppStore: ObservableObject {
       }.value
       guard let self else { return }
       if let identifier = outcome.identifier {
+        self.finishSheetOperation()
+        self.activeSheet = nil
+        self.section = .forwarding
         if !identifier.isEmpty { self.selectedForwardID = identifier }
         self.notify("Saved changes to “\(displayName)” — the forward was restarted")
         self.reload()
       } else {
-        self.notify(
-          outcome.errorMessage ?? "The port forward could not be updated.", isError: true)
+        self.finishSheetOperation(
+          error: outcome.errorMessage ?? "The port forward could not be updated.")
         self.reload()
       }
     }
@@ -1397,6 +1441,7 @@ public final class AppStore: ObservableObject {
   public func beginCreateProject() {
     projectDraft = ProjectDraft()
     duplicateWarning = nil
+    resetSheetOperation()
     activeSheet = .newProject
   }
 
