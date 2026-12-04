@@ -1,11 +1,39 @@
 # Mutagen for macOS
 
 A native macOS front end for the local [Mutagen](https://mutagen.io) daemon.
-It manages synchronization sessions, port forwards and Mutagen projects with
-SwiftUI and talks to the daemon through the `mutagen` CLI rather than shipping a
-private gRPC client.
+Manage synchronization sessions, port forwards and Mutagen projects from a
+SwiftUI app that talks to the official `mutagen` CLI — no private protocol fork.
 
 ![Sync Sessions](docs/assets/sync-sessions.png)
+
+## Install
+
+1. Install the Mutagen CLI (required):
+
+   ```bash
+   brew install mutagen-io/mutagen/mutagen
+   ```
+
+2. Install the app from a [GitHub Release](https://github.com/ConvolutedDog/mutagen-app/releases):
+
+   - download `MutagenApp-<version>.dmg` (preferred) or the `.zip`
+   - drag **Mutagen** into Applications
+   - launch it once; if macOS warns about an unidentified developer, wait for a
+     notarized release or build from source below
+
+3. Optional Homebrew Cask (after the formula is published):
+
+   ```bash
+   brew install --cask mutagen-app
+   ```
+
+The app shell remains a client of the CLI you already trust. Closing the main
+window keeps Mutagen in the menu bar.
+
+> **Distribution note:** production downloads should be Developer ID–signed and
+> notarized. See [docs/distribution.md](docs/distribution.md). Until those
+> credentials are configured, Release artifacts may be ad-hoc signed and are
+> intended for development verification only.
 
 ## Features
 
@@ -21,15 +49,17 @@ private gRPC client.
   listener ports before creating, editing or restoring a session.
 - **YAML export**: copy or export sessions, archived sessions, port forwards and
   projects as project-format YAML.
+- **First-run guidance**: if the Mutagen CLI is missing, the UI shows the
+  Homebrew install command with copy/retry instead of a blank window.
 - **Resizable three-column layout**: drag the dividers between the sidebar, list
   and detail columns; widths are persisted.
-- **Menu bar mode**: closing the main window keeps the app running, and the menu
-  bar item can reopen it.
+- **Menu bar mode**: closing the main window removes the Dock icon and keeps the
+  menu bar item; Sessions, Ports and Projects are available as submenus.
 - **Isolated demo data**: 13 sync sessions, 4 port forwards and 2 projects in a
   separate daemon, without touching the real `~/.mutagen` data.
-- **In-app updates**: checks `ConvolutedDog/mutagen-app` releases, verifies the
-  SHA-256 checksum, installs the new app and relaunches it.
-- **Tests and CI**: 61 core checks, an isolated-daemon smoke test, and GitHub
+- **In-app updates**: checks GitHub Releases, verifies the SHA-256 checksum,
+  installs the new app and relaunches it (requires a public repository).
+- **Tests and CI**: core checks, an isolated-daemon smoke test, and GitHub
   Actions for formatting, testing and release builds.
 
 ## Screenshots
@@ -51,11 +81,11 @@ private gRPC client.
 | Dependency | Version / notes |
 | --- | --- |
 | macOS | 14 or newer |
-| Swift | 6.0+, Xcode 16 or matching Command Line Tools |
-| Mutagen CLI | 0.18+ for live and demo modes |
-| swift-format | Formatting and CI; usually provided by Xcode 16 |
+| Mutagen CLI | 0.18+ |
+| Swift (from source) | 6.0+, Xcode 16 or matching Command Line Tools |
+| swift-format (from source) | Formatting and CI; usually provided by Xcode 16 |
 
-## Quick start
+## Build from source
 
 ```bash
 # Debug build
@@ -72,6 +102,9 @@ private gRPC client.
 
 # CI entry point: tests + release build
 ./build-script.sh check release
+
+# Zip + DMG (notarizes when Apple credentials are configured)
+./build-script.sh release-artifacts 0.2.0
 ```
 
 The app reads the real daemon in `~/.mutagen` by default. To run against demo
@@ -101,28 +134,6 @@ Inspect the demo daemon with:
 Note that `state debug` and `state release` are build configurations, not data
 sources. Both read the real `~/.mutagen` daemon, so identical output is expected.
 
-## Demo data
-
-`./build-script.sh demo` creates:
-
-- 4 base sync sessions;
-- 8 paused SSH/Docker protocol combinations;
-- 3 standalone port forwards (SSH and Docker, paused);
-- 2 projects: `aurora` (running, paused) and `design-system` (stopped).
-
-Steady state:
-
-```text
-13 sessions · 4 ports · 2 projects
-```
-
-Re-running `demo` does not duplicate data. Clean up with:
-
-```bash
-./build-script.sh demo stop
-./build-script.sh demo clean
-```
-
 ## Testing and CI
 
 ### Local
@@ -139,40 +150,14 @@ Testing, so it also works with Command Line Tools only.
 
 ### GitHub Actions
 
-- `CI`: formatter check, 61 core checks, release build, app artifact upload and
+- `CI`: formatter check, core checks, release build, app artifact upload and
   the demo smoke test.
 - `Auto Format`: runs `swift-format` on pushes to non-`main` branches and commits
   the result.
 - `Release`: publishes a GitHub Release for `v*` tags (or a manual dispatch),
-  including the zipped app and a SHA-256 checksum.
-
-## Build and release
-
-```bash
-./build-script.sh bundle release
-```
-
-Output:
-
-```text
-build/MutagenApp.app/
-  Contents/MacOS/MutagenApp
-  Contents/Resources/AppIcon.icns
-  Contents/Resources/MutagenApp_MutagenUI.bundle
-  Contents/Info.plist
-```
-
-The bundle currently uses an ad-hoc signature. Distribution requires a
-Developer ID signature and notarization.
-
-Release builds can inject the bundle version without editing the plist:
-
-```bash
-APP_VERSION=0.2.0 APP_BUILD=17 ./build-script.sh bundle release
-```
-
-The release workflow derives these values from the tag, for example `v0.2.0`
-becomes `CFBundleShortVersionString=0.2.0`.
+  including zip/DMG artifacts and SHA-256 checksums. This is the only shipping
+  channel (no App Store). Developer ID signing and notarization run when
+  repository secrets are configured.
 
 ## Project structure
 
@@ -186,8 +171,9 @@ Tests/
 Tools/
   RenderPreviews/    Offscreen UI screenshot renderer
 Resources/Branding/  App icon source and .icns
-docs/                Architecture, development, testing and conversation history
-build-script.sh      Build, test, demo, preview and CI helper
+packaging/           Entitlements and Homebrew Cask template
+docs/                Architecture, development, testing and distribution
+build-script.sh      Build, test, demo, preview, DMG and CI helper
 .github/workflows/   CI and automatic formatting
 ```
 
@@ -198,12 +184,20 @@ See [`docs/`](docs/README.md) for the full documentation:
 - [Architecture](docs/architecture.md)
 - [Development and build](docs/development.md)
 - [Feature reference](docs/features.md)
+- [Distribution and notarization](docs/distribution.md)
 - [Data sources and demo](docs/data-and-demo.md)
 - [In-app updates](docs/updates.md)
 - [Testing and CI](docs/testing.md)
+- [QA and regression checklist](docs/qa-checklist.md)
 - [Troubleshooting](docs/troubleshooting.md)
-- [First session record](docs/conversations/01-original-session.md)
-- [Continuation session record](docs/conversations/02-continuation.md)
+- [Contributing](CONTRIBUTING.md)
+
+## License
+
+[MIT](LICENSE)
+
+This project is an independent community client. It is not affiliated with
+Mutagen / Docker, Inc.
 
 ## Known limitations
 
@@ -213,7 +207,8 @@ See [`docs/`](docs/README.md) for the full documentation:
   real remote connectivity.
 - Column resizing, save panels, sheet alerts and menu bar interactions are
   verified manually; automated checks focus on core logic.
-- In-app updates require the GitHub repository and its releases to be public;
-  the current private repository cannot be read by distributed builds.
+- In-app updates require the GitHub repository and its releases to be public.
+- Gatekeeper-ready distribution needs Developer ID signing and notarization
+  secrets; without them, CI still publishes ad-hoc artifacts for verification.
 - CI runs on a `macos-15` runner and installs Mutagen through Homebrew for the
   smoke test.

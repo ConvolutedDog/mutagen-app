@@ -12,7 +12,7 @@ Run it with:
 ./build-script.sh test
 ```
 
-## Current checks (61)
+## Current checks (76)
 
 | Area | Coverage |
 | --- | --- |
@@ -23,11 +23,13 @@ Run it with:
 | Port forwarding | local/SSH/Docker/unix URL parsing, draft round-trip, labels, socket options |
 | Projects | YAML generation, file overwrite protection, discovery, lock state, catalog, orphan sessions |
 | Duplicate checks | sync name/endpoints, forward name/listener, project folder, self-exclusion, restore |
-| YAML export | session, archived session, forward, project, advanced option mapping |
+| YAML export | session, archived session, forward (labels + socket sides), project, advanced option mapping |
+| Session list filtering | sync filter/search (name/path/host/labels), forward search including labels |
 | LocalStore | alias/archive/project-directory round-trip, corrupt file fallback |
-| Data source | fixtures/live policy, display metadata |
-| AppStore | create, archive, edit, duplicate blocking, create forward, create project |
-| In-app updates | version comparison, release decoding, checksum parsing, repository URLs |
+| Data source | fixtures/live policy, display metadata, CLI rediscovery, snapshot equality |
+| Menu bar presentation | daemon/data-source labels, plural resource summary, status symbols |
+| AppStore | create, archive, edit, duplicate blocking, create forward, create project, missing-CLI flag |
+| In-app updates | version comparison, release decoding, checksum parsing, repository URLs, error copy |
 
 Formatting is checked separately with `./build-script.sh fmt --check`.
 

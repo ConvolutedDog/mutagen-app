@@ -50,6 +50,10 @@ Run `./build-script.sh help` for the authoritative list.
 | `smoke` | Integration test for demo seeding (13/4/2) |
 | `fixtures [debug\|release]` | Launch against bundled sample data |
 | `bridge [debug\|release]` | Build the Go bridge, if present |
+| `dmg [debug\|release]` | Build a drag-and-drop DMG under `build/dist/` |
+| `release-artifacts <version>` | Zip + DMG, with signing/notarization when configured |
+
+Distribution details live in [distribution.md](distribution.md).
 
 ## Data directories
 
@@ -138,7 +142,7 @@ build/MutagenApp.app/
 The bundle is ad-hoc signed unless a different signing identity is added to the
 script.
 
-The bundle version defaults to `0.1.0` / build `1`. Override it for a release:
+The bundle version defaults to `0.0.1` / build `1`. Override it for a release:
 
 ```bash
 APP_VERSION=0.2.0 APP_BUILD=17 ./build-script.sh bundle release

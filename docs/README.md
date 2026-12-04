@@ -11,10 +11,14 @@ together and how to build, test and release the app.
 | [architecture.md](architecture.md) | Module layout, data flow, daemon access, local state |
 | [development.md](development.md) | Environment setup, build/run/package commands, CI |
 | [features.md](features.md) | UI behaviour and every supported Mutagen operation |
+| [distribution.md](distribution.md) | Signing, notarization, DMG, Homebrew, public-launch checklist |
 | [data-and-demo.md](data-and-demo.md) | Live / demo / fixture data, seeding and cleanup |
 | [updates.md](updates.md) | GitHub release checking, verified download, self-install |
-| [testing.md](testing.md) | Test harness, 61 checks, smoke test, CI and manual QA |
+| [testing.md](testing.md) | Test harness, core checks, smoke test, CI and manual QA |
+| [qa-checklist.md](qa-checklist.md) | Full regression checklist for re-auditing every reported issue |
 | [troubleshooting.md](troubleshooting.md) | Common failures and how to diagnose them |
+| [qa-checklist.md](qa-checklist.md) | Regression checklist and remaining manual checks |
+| [audit-plan.md](audit-plan.md) | Batch plan for polish, correctness and release readiness |
 | [conversations/01-original-session.md](conversations/01-original-session.md) | First session: original requirements and execution log |
 | [conversations/02-continuation.md](conversations/02-continuation.md) | Continuation session: layout, duplicates, YAML, tests, CI |
 
@@ -28,6 +32,7 @@ together and how to build, test and release the app.
 - Exports sessions and forwards as project-format YAML.
 - Keeps a local archive of terminated sessions so they can be restored.
 - Runs as a menu bar app after the main window is closed.
+- Guides first-run users when the Mutagen CLI is missing.
 
 ## Repository map
 
@@ -41,7 +46,8 @@ Tests/
 Tools/
   RenderPreviews/     Offscreen UI screenshot renderer
 Resources/Branding/   App icon source and .icns
-build-script.sh       Build, test, demo, preview and CI helper
+packaging/            Entitlements and Homebrew Cask template
+build-script.sh       Build, test, demo, preview, DMG and CI helper
 .github/workflows/    CI and automatic formatting
 ```
 

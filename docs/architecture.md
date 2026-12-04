@@ -126,6 +126,9 @@ The sidebar and list widths are draggable and persisted in `UserDefaults`
 (`mutagen.layout.sidebarWidth`, `mutagen.layout.listWidth`). The detail column
 takes the remaining width.
 
+The app uses a single `Window` scene with id `main`, not a `WindowGroup`, so
+`openWindow` reuses the existing window instead of creating stacked copies.
+
 ## Menu bar
 
 The app uses both a `WindowGroup` and a `MenuBarExtra`. `AppDelegate`:
@@ -136,7 +139,10 @@ The app uses both a `WindowGroup` and a `MenuBarExtra`. `AppDelegate`:
 - handles reopen events from the Dock or menu bar.
 
 The menu bar menu shows session/port/project counts, can reopen the main
-window, create a session or quit.
+window, create a session or quit. Sessions, ports and projects are exposed as
+three submenus; each item opens the corresponding detail. Closing the main
+window switches the activation policy to `.accessory` (no Dock icon), while
+reopening moves the window to the active Space.
 
 ## Data source policy
 

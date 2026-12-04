@@ -120,17 +120,18 @@ parser or the release workflow.
 ## Publishing an update
 
 1. Make the repository public.
-2. Bump the app version if needed.
-3. Push a tag:
+2. Prefer a Developer ID–signed, notarized build (see [distribution.md](distribution.md)).
+3. Bump the app version if needed.
+4. Push a tag:
 
    ```bash
    git tag v0.2.0
    git push origin v0.2.0
    ```
 
-4. The **Release** workflow builds the app, publishes the zip and checksum, and
-   creates the GitHub Release.
-5. Existing installations detect the release on the next check.
+5. The **Release** workflow builds zip/DMG artifacts (and notarizes when secrets
+   exist), then creates or updates the GitHub Release.
+6. Existing installations detect the release on the next check.
 
 ## Limitations
 

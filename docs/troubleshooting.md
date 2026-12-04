@@ -28,11 +28,16 @@ and confirm the app was launched with `--data-directory build/demo/data
 Live, demo and smoke modes require the CLI. Install Mutagen and check:
 
 ```bash
-mutagen --version
+brew install mutagen-io/mutagen/mutagen
+mutagen version
 ```
 
-On CI, the workflow installs it from the `mutagen-io/mutagen` tap. Homebrew may
-ask you to trust the tap; the workflow runs `brew trust mutagen-io/mutagen`
+The app also surfaces this as a first-run setup card with a copyable Homebrew
+command. After installing, press **Retry** — the client re-probes
+`/opt/homebrew/bin` and `/usr/local/bin` without a relaunch.
+
+On CI, the workflow installs Mutagen from the `mutagen-io/mutagen` tap. Homebrew
+may ask you to trust the tap; the workflow runs `brew trust mutagen-io/mutagen`
 before installing.
 
 ## The app opens but text fields do not accept input
@@ -43,6 +48,18 @@ no key window and cannot receive keyboard input.
 ```bash
 ./build-script.sh run
 ```
+
+## Menu bar icon does nothing on another Space
+
+Close the main window first (menu-bar-only / accessory mode), then click the
+status item on the other Space. If the menu still fails to open:
+
+1. Confirm the process is alive (`./build-script.sh status`).
+2. Rebuild with the current `MainWindowPresenter` + snapshot-diff refresh logic.
+3. Avoid leaving a sheet open; sheets pause normal interaction paths.
+
+Show Mutagen should move the window onto the active Space. If it appears on the
+wrong desktop, use Show Mutagen again after the Dock icon returns.
 
 ## `swift-format` is missing
 
@@ -100,8 +117,9 @@ the bundle, verify it with:
 codesign --verify --deep --strict build/MutagenApp.app
 ```
 
-For distribution, replace the ad-hoc signature with a Developer ID identity and
-notarize the app.
+For distribution, set `CODESIGN_IDENTITY` and Apple notary credentials, then run
+`./build-script.sh release-artifacts <version>`. See
+[distribution.md](distribution.md).
 
 ## YAML export is rejected by Mutagen
 
