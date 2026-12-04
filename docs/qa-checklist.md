@@ -177,7 +177,7 @@ check that still needs attention.
 Expected local results:
 
 ```text
-76 passed, 0 failed
+77 passed, 0 failed
 check passed
 smoke passed: 13 sync, 4 forwards, 2 projects
 ```
