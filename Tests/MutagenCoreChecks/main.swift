@@ -15,6 +15,7 @@ checkSessionListFiltering(checks)
 checkStorageAndPolicies(checks)
 checkMenuBarPresentation(checks)
 checkUpdates(checks)
+checkMutagenInstaller(checks)
 MainActor.assumeIsolated {
   checkAppStore(checks)
 }

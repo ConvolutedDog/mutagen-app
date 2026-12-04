@@ -644,13 +644,13 @@ public struct EmptyStateView: View {
 
 /// First-run guidance shown when the Mutagen CLI cannot be found.
 public struct MutagenSetupCard: View {
-  public static let installCommand = "brew install mutagen-io/mutagen/mutagen"
-  public static let installGuideURL = URL(
-    string: "https://mutagen.io/documentation/introduction/installation/")!
+  public static let installCommand = MutagenInstaller.brewInstallCommand
+  public static let installGuideURL = MutagenInstaller.installGuideURL
 
   var onRetry: () -> Void
 
   @StateObject private var copyFeedback = CopyFeedbackModel()
+  @StateObject private var installer = MutagenSetupInstallModel()
 
   public init(onRetry: @escaping () -> Void) {
     self.onRetry = onRetry
@@ -668,7 +668,7 @@ public struct MutagenSetupCard: View {
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(Theme.primaryText)
           Text(
-            "This app drives the Mutagen daemon through the official `mutagen` command. Install the CLI once, then press Retry."
+            "This app drives the Mutagen daemon through the official `mutagen` command. Choose how you want to install it."
           )
           .font(.system(size: 11.5))
           .foregroundStyle(Theme.secondaryText)
@@ -676,50 +676,83 @@ public struct MutagenSetupCard: View {
         }
       }
 
-      VStack(alignment: .leading, spacing: 6) {
-        Text("1. Install")
-          .font(.system(size: 10.5, weight: .bold))
-          .foregroundStyle(Theme.tertiaryText)
-        HStack(spacing: 8) {
-          Text(Self.installCommand)
-            .font(.system(size: 11.5, design: .monospaced))
+      VStack(alignment: .leading, spacing: 10) {
+        installOption(
+          title: "1. Download from GitHub",
+          detail:
+            "Fetches the official Darwin binary into Application Support. No Homebrew needed.",
+          buttonTitle: installer.isInstalling(.github) ? "Downloading…" : "Install from GitHub",
+          symbolName: "arrow.down.circle",
+          enabled: !installer.isBusy
+        ) {
+          installer.install(.github, onSuccess: onRetry)
+        }
+
+        installOption(
+          title: "2. Install with Homebrew",
+          detail: "Runs `\(Self.installCommand)` using your local Homebrew.",
+          buttonTitle: installer.isInstalling(.homebrew) ? "Installing…" : "Install with Homebrew",
+          symbolName: "mug.fill",
+          enabled: !installer.isBusy
+        ) {
+          installer.install(.homebrew, onSuccess: onRetry)
+        }
+
+        VStack(alignment: .leading, spacing: 6) {
+          Text("3. Install it yourself")
+            .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(Theme.primaryText)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-              RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.black.opacity(0.04))
-            )
-            .overlay(
-              RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .stroke(Color.black.opacity(0.08), lineWidth: 1)
-            )
-          Button {
-            Clipboard.copy(Self.installCommand)
-            copyFeedback.markCopied()
-          } label: {
-            Text(copyFeedback.copied ? "Copied" : "Copy")
-              .font(.system(size: 11, weight: .semibold))
-              .foregroundStyle(Theme.blue)
+          Text("Copy the Homebrew command, or follow the official guide, then press Retry.")
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+          HStack(spacing: 8) {
+            Text(Self.installCommand)
+              .font(.system(size: 11.5, design: .monospaced))
+              .foregroundStyle(Theme.primaryText)
               .padding(.horizontal, 10)
               .padding(.vertical, 8)
+              .frame(maxWidth: .infinity, alignment: .leading)
               .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                  .fill(Theme.blue.opacity(0.12))
+                  .fill(Color.black.opacity(0.04))
               )
+              .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                  .stroke(Color.black.opacity(0.08), lineWidth: 1)
+              )
+            Button {
+              Clipboard.copy(Self.installCommand)
+              copyFeedback.markCopied()
+            } label: {
+              Text(copyFeedback.copied ? "Copied" : "Copy")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.blue)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(
+                  RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Theme.blue.opacity(0.12))
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(installer.isBusy)
           }
-          .buttonStyle(.plain)
         }
-        Text("2. Confirm with `mutagen version`, then retry below.")
+      }
+
+      if let message = installer.statusMessage {
+        Text(message)
           .font(.system(size: 11))
-          .foregroundStyle(Theme.secondaryText)
+          .foregroundStyle(installer.statusIsError ? Theme.red : Theme.secondaryText)
+          .fixedSize(horizontal: false, vertical: true)
       }
 
       HStack(spacing: 8) {
         PrimaryButton(title: "Retry", symbolName: "arrow.clockwise") {
           onRetry()
         }
+        .disabled(installer.isBusy)
         Button {
           NSWorkspace.shared.open(Self.installGuideURL)
         } label: {
@@ -730,10 +763,11 @@ public struct MutagenSetupCard: View {
             .padding(.vertical, 7)
         }
         .buttonStyle(.plain)
+        .disabled(installer.isBusy)
       }
     }
     .padding(16)
-    .frame(maxWidth: 460)
+    .frame(maxWidth: 520)
     .background(
       RoundedRectangle(cornerRadius: 12, style: .continuous)
         .fill(Color.white)
@@ -743,6 +777,66 @@ public struct MutagenSetupCard: View {
         .stroke(Theme.blue.opacity(0.22), lineWidth: 1)
     )
     .shadow(color: Color.black.opacity(0.08), radius: 16, y: 6)
+  }
+
+  private func installOption(
+    title: String,
+    detail: String,
+    buttonTitle: String,
+    symbolName: String,
+    enabled: Bool,
+    action: @escaping () -> Void
+  ) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(title)
+        .font(.system(size: 11, weight: .semibold))
+        .foregroundStyle(Theme.primaryText)
+      Text(detail)
+        .font(.system(size: 11))
+        .foregroundStyle(Theme.secondaryText)
+        .fixedSize(horizontal: false, vertical: true)
+      SecondaryButton(
+        title: buttonTitle, symbolName: symbolName, tint: Theme.blue, action: action
+      )
+      .disabled(!enabled)
+    }
+  }
+}
+
+/// Tracks an in-flight Mutagen CLI install from the setup card.
+@MainActor
+final class MutagenSetupInstallModel: ObservableObject {
+  @Published var activeMethod: MutagenInstallMethod?
+  @Published var statusMessage: String?
+  @Published var statusIsError = false
+
+  var isBusy: Bool { activeMethod != nil }
+
+  func isInstalling(_ method: MutagenInstallMethod) -> Bool {
+    activeMethod == method
+  }
+
+  func install(_ method: MutagenInstallMethod, onSuccess: @escaping () -> Void) {
+    guard activeMethod == nil else { return }
+    activeMethod = method
+    statusIsError = false
+    statusMessage =
+      method == .github
+      ? "Downloading the official Mutagen release…"
+      : "Running Homebrew install…"
+    Task {
+      do {
+        try await MutagenInstaller.install(method: method)
+        statusIsError = false
+        statusMessage = "Mutagen is installed. Loading sessions…"
+        activeMethod = nil
+        onSuccess()
+      } catch {
+        statusIsError = true
+        statusMessage = error.localizedDescription
+        activeMethod = nil
+      }
+    }
   }
 }
 
@@ -894,7 +988,7 @@ public struct DataSourceBanner: View {
         kind: .warning,
         title: "Mutagen CLI not found",
         message:
-          "Install it with `brew install mutagen-io/mutagen/mutagen`, then press Retry. Finder launches do not see a custom shell PATH.",
+          "Use the setup card to download from GitHub, install with Homebrew, or install it yourself — then press Retry.",
         actionTitle: "Retry"
       ) {
         store.reload()

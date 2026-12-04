@@ -50,13 +50,17 @@ public struct MutagenCLI: Sendable {
   /// Locations searched for the binary when it is not on `PATH`.
   ///
   /// Applications launched from Finder inherit a minimal `PATH`, so the common
-  /// installation prefixes have to be probed explicitly.
-  private static let fallbackBinaryPaths = [
-    "/opt/homebrew/bin/mutagen",
-    "/usr/local/bin/mutagen",
-    "/opt/local/bin/mutagen",
-    "/usr/bin/mutagen",
-  ]
+  /// installation prefixes have to be probed explicitly. The app-managed
+  /// install from “Download from GitHub” is checked first.
+  private static var fallbackBinaryPaths: [String] {
+    [
+      MutagenInstaller.managedBinaryPath(),
+      "/opt/homebrew/bin/mutagen",
+      "/usr/local/bin/mutagen",
+      "/opt/local/bin/mutagen",
+      "/usr/bin/mutagen",
+    ]
+  }
 
   /// The resolved path of the `mutagen` binary, or `nil` if it was not found.
   public let binaryPath: String?
