@@ -15,6 +15,7 @@ public enum YAMLExport {
       mode: session.mode.rawValue,
       ignoreVCS: session.settings.ignoreVCS,
       ignorePaths: session.settings.ignorePaths,
+      labels: session.labels,
       advanced: session.advancedOptions
     )
   }
@@ -28,6 +29,7 @@ public enum YAMLExport {
       mode: archived.mode,
       ignoreVCS: archived.ignoreVCS,
       ignorePaths: archived.ignorePaths,
+      labels: [:],
       advanced: archived.advanced
     )
   }
@@ -39,9 +41,12 @@ public enum YAMLExport {
     lines.append("  \(quote(session.title)):")
     lines.append("    source: \(quote(session.source.formattedURL))")
     lines.append("    destination: \(quote(session.destination.formattedURL))")
-    if !session.labels.isEmpty {
-      lines.append("    # labels: " + labelsComment(session.labels))
-    }
+    appendLabels(session.labels, to: &lines, indent: 4)
+    appendSocketConfiguration(session.socketConfiguration, to: &lines, indent: 4)
+    appendForwardSideConfiguration(
+      "configurationSource", session.source.socketConfiguration, to: &lines)
+    appendForwardSideConfiguration(
+      "configurationDestination", session.destination.socketConfiguration, to: &lines)
     lines.append("")
     return lines.joined(separator: "\n")
   }
@@ -64,6 +69,7 @@ public enum YAMLExport {
     mode: String,
     ignoreVCS: Bool,
     ignorePaths: [String],
+    labels: [String: String],
     advanced: SyncAdvancedOptions?
   ) -> String {
     var lines = header("synchronization session")
@@ -72,6 +78,8 @@ public enum YAMLExport {
     lines.append("    alpha: \(quote(alpha))")
     lines.append("    beta: \(quote(beta))")
     lines.append("    mode: \(quote(mode))")
+    let mergedLabels = mergedLabels(sessionLabels: labels, advanced: advanced)
+    appendLabels(mergedLabels, to: &lines, indent: 4)
     let ignoreSyntax = advanced?.ignoreSyntax ?? ""
     if ignoreVCS || !ignorePaths.isEmpty || !ignoreSyntax.isEmpty {
       lines.append("    ignore:")
@@ -91,6 +99,32 @@ public enum YAMLExport {
     }
     lines.append("")
     return lines.joined(separator: "\n")
+  }
+
+  private static func mergedLabels(
+    sessionLabels: [String: String],
+    advanced: SyncAdvancedOptions?
+  ) -> [String: String] {
+    var merged = sessionLabels
+    if let advanced {
+      for (key, value) in advanced.labels where !key.isEmpty {
+        merged[key] = value
+      }
+    }
+    return merged
+  }
+
+  private static func appendLabels(
+    _ labels: [String: String],
+    to lines: inout [String],
+    indent: Int
+  ) {
+    guard !labels.isEmpty else { return }
+    let pad = String(repeating: " ", count: indent)
+    lines.append("\(pad)labels:")
+    for (key, value) in labels.sorted(by: { $0.key < $1.key }) where !key.isEmpty {
+      lines.append("\(pad)  \(key): \(quote(value))")
+    }
   }
 
   private static func appendAdvanced(_ options: SyncAdvancedOptions, to lines: inout [String]) {
@@ -146,6 +180,82 @@ public enum YAMLExport {
         lines.append("      defaultGroup: \(quote(options.defaultGroup))")
       }
     }
+    appendSideConfiguration("configurationAlpha", options.alpha, to: &lines)
+    appendSideConfiguration("configurationBeta", options.beta, to: &lines)
+  }
+
+  private static func appendForwardSideConfiguration(
+    _ key: String,
+    _ socket: ForwardingSocketConfiguration?,
+    to lines: inout [String]
+  ) {
+    guard let socket, !socket.isEmpty else { return }
+    lines.append("    \(key):")
+    appendSocketConfiguration(socket, to: &lines, indent: 6)
+  }
+
+  private static func appendSocketConfiguration(
+    _ socket: ForwardingSocketConfiguration?,
+    to lines: inout [String],
+    indent: Int
+  ) {
+    guard let socket, !socket.isEmpty else { return }
+    let pad = String(repeating: " ", count: indent)
+    lines.append("\(pad)socket:")
+    func append(_ name: String, _ value: String?) {
+      guard let value, !value.isEmpty else { return }
+      lines.append("\(pad)  \(name): \(quote(value))")
+    }
+    append("overwriteMode", socket.overwriteMode)
+    append("owner", socket.owner)
+    append("group", socket.group)
+    append("permissionMode", socket.permissionMode)
+  }
+
+  private static func appendSideConfiguration(
+    _ key: String,
+    _ side: SyncSideOptions,
+    to lines: inout [String]
+  ) {
+    guard !side.isEmpty else { return }
+    lines.append("    \(key):")
+    func append(_ name: String, _ value: String) {
+      guard !value.isEmpty else { return }
+      lines.append("      \(name): \(quote(value))")
+    }
+    append("probeMode", side.probeMode)
+    append("scanMode", side.scanMode)
+    append("stageMode", side.stageMode)
+    if !side.watchMode.isEmpty || !side.watchPollingInterval.isEmpty {
+      lines.append("      watch:")
+      if !side.watchMode.isEmpty {
+        lines.append("        mode: \(quote(side.watchMode))")
+      }
+      if !side.watchPollingInterval.isEmpty, let interval = UInt32(side.watchPollingInterval) {
+        lines.append("        pollingInterval: \(interval)")
+      }
+    }
+    if !side.defaultFileMode.isEmpty || !side.defaultDirectoryMode.isEmpty
+      || !side.defaultOwner.isEmpty || !side.defaultGroup.isEmpty
+    {
+      lines.append("      permissions:")
+      if !side.defaultFileMode.isEmpty {
+        lines.append("        defaultFileMode: \(quote(side.defaultFileMode))")
+      }
+      if !side.defaultDirectoryMode.isEmpty {
+        lines.append("        defaultDirectoryMode: \(quote(side.defaultDirectoryMode))")
+      }
+      if !side.defaultOwner.isEmpty {
+        lines.append("        defaultOwner: \(quote(side.defaultOwner))")
+      }
+      if !side.defaultGroup.isEmpty {
+        lines.append("        defaultGroup: \(quote(side.defaultGroup))")
+      }
+    }
+    if !side.compression.isEmpty {
+      lines.append("      compression:")
+      lines.append("        algorithm: \(quote(side.compression))")
+    }
   }
 
   private static func header(_ kind: String) -> [String] {
@@ -155,12 +265,6 @@ public enum YAMLExport {
       "#   mutagen project start -f <this-file>",
       "",
     ]
-  }
-
-  private static func labelsComment(_ labels: [String: String]) -> String {
-    labels.sorted { $0.key < $1.key }
-      .map { "\($0.key)=\($0.value)" }
-      .joined(separator: ", ")
   }
 
   private static func quote(_ value: String) -> String {

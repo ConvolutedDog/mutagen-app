@@ -175,6 +175,39 @@ func checkDuplicatesAndExports(_ checks: CheckRunner) {
     try checks.expect(yaml.contains("- \"build\""), "ignore path")
   }
 
+  checks.test("forward YAML exports socket and side configurations") {
+    let forward = ForwardingSession(
+      identifier: "fwrd_sock",
+      name: "unix-proxy",
+      status: .forwarding,
+      source: ForwardingEndpoint(
+        transport: .local,
+        endpoint: "unix:/tmp/src.sock",
+        connected: true,
+        socketConfiguration: ForwardingSocketConfiguration(
+          overwriteMode: "overwrite", owner: "src-user")
+      ),
+      destination: ForwardingEndpoint(
+        transport: .local,
+        endpoint: "unix:/tmp/dst.sock",
+        connected: true,
+        socketConfiguration: ForwardingSocketConfiguration(
+          group: "staff", permissionMode: "0600")
+      ),
+      socketConfiguration: ForwardingSocketConfiguration(
+        overwriteMode: "leave", permissionMode: "0660")
+    )
+    let yaml = YAMLExport.forwarding(session: forward)
+    try checks.expect(yaml.contains("socket:"), "session socket block")
+    try checks.expect(yaml.contains("overwriteMode: \"leave\""), "session overwrite")
+    try checks.expect(yaml.contains("permissionMode: \"0660\""), "session permission")
+    try checks.expect(yaml.contains("configurationSource:"), "source overrides")
+    try checks.expect(yaml.contains("owner: \"src-user\""), "source owner")
+    try checks.expect(yaml.contains("configurationDestination:"), "destination overrides")
+    try checks.expect(yaml.contains("group: \"staff\""), "destination group")
+    try checks.expect(yaml.contains("permissionMode: \"0600\""), "destination permission")
+  }
+
   checks.test("YAML export maps advanced options to valid keys") {
     var advanced = SyncAdvancedOptions()
     advanced.maxEntryCount = "500000"
@@ -182,6 +215,9 @@ func checkDuplicatesAndExports(_ checks: CheckRunner) {
     advanced.ignoreSyntax = "docker"
     advanced.watchMode = "force-poll"
     advanced.watchPollingInterval = "10"
+    advanced.labels = ["env": "ci"]
+    advanced.alpha.probeMode = "assume"
+    advanced.beta.compression = "deflate"
     let archived = ArchivedSession(
       identifier: "archived_1",
       name: "advanced",
@@ -196,6 +232,31 @@ func checkDuplicatesAndExports(_ checks: CheckRunner) {
       yaml.contains("compression:\n      algorithm: \"zstandard\""), "compression block")
     try checks.expect(yaml.contains("syntax: \"docker\""), "ignore syntax")
     try checks.expect(yaml.contains("pollingInterval: 10"), "numeric interval")
+    try checks.expect(yaml.contains("labels:"), "labels block")
+    try checks.expect(yaml.contains("env: \"ci\""), "label value")
+    try checks.expect(yaml.contains("configurationAlpha:"), "alpha overrides")
+    try checks.expect(yaml.contains("probeMode: \"assume\""), "alpha probe mode")
+    try checks.expect(yaml.contains("configurationBeta:"), "beta overrides")
+    try checks.expect(
+      yaml.contains("algorithm: \"deflate\""), "beta compression")
+  }
+
+  checks.test("forward YAML exports labels as real keys") {
+    let forward = ForwardingSession(
+      identifier: "fwrd_1",
+      name: "db",
+      labels: ["tier": "data"],
+      status: .forwarding,
+      source: ForwardingEndpoint(
+        transport: .local, endpoint: "tcp:localhost:5432", connected: true),
+      destination: ForwardingEndpoint(
+        transport: .ssh, host: "example.com", port: 22,
+        endpoint: "tcp:localhost:5432", connected: true)
+    )
+    let yaml = YAMLExport.forwarding(session: forward)
+    try checks.expect(yaml.contains("labels:"), "labels section")
+    try checks.expect(yaml.contains("tier: \"data\""), "label entry")
+    try checks.expect(!yaml.contains("# labels:"), "not a comment")
   }
 
   checks.test("project export uses the stored configuration") {
