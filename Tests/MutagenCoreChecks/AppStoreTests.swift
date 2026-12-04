@@ -15,6 +15,19 @@ func checkAppStore(_ checks: CheckRunner) {
     )
   }
 
+  checks.test("fixture store is not treated as missing Mutagen") {
+    let store = makeStore()
+    try checks.expect(!store.isMutagenMissing, "fixtures are not a missing-CLI state")
+  }
+
+  checks.test("menu bar presentation flag pauses background refresh path") {
+    let store = makeStore()
+    store.isMenuBarMenuPresented = true
+    try checks.expect(store.isMenuBarMenuPresented, "menu open flag sticks")
+    store.isMenuBarMenuPresented = false
+    try checks.expect(!store.isMenuBarMenuPresented, "menu close clears flag")
+  }
+
   checks.test("create session adds and selects it") {
     let store = makeStore()
     var draft = SessionDraft()
@@ -29,6 +42,9 @@ func checkAppStore(_ checks: CheckRunner) {
       store.selectedSyncID, store.syncSessions.first?.identifier, "selection")
     try checks.equal(
       store.syncSessions.first?.settings.ignoreVCS, draft.ignoreVCS, "ignore VCS")
+    try checks.expect(!store.isSheetOperationInFlight, "operation finished")
+    try checks.expect(store.sheetOperationError == nil, "no operation error")
+    try checks.expect(store.activeSheet == nil, "sheet closed")
   }
 
   checks.test("terminate archives the session") {
@@ -105,8 +121,12 @@ func checkAppStore(_ checks: CheckRunner) {
   checks.test("opening the create sheet clears the duplicate warning") {
     let store = makeStore()
     store.duplicateWarning = "stale"
+    store.sheetOperationError = "old error"
+    store.isSheetOperationInFlight = true
     store.beginCreateSession()
     try checks.expect(store.duplicateWarning == nil, "warning was cleared")
+    try checks.expect(store.sheetOperationError == nil, "operation error was cleared")
+    try checks.expect(!store.isSheetOperationInFlight, "operation flag was cleared")
   }
 
   checks.test("editing a session excludes itself from duplicate checks") {
@@ -135,6 +155,9 @@ func checkAppStore(_ checks: CheckRunner) {
       store.forwardingSessions.first?.title, "unit-forward", "forward title")
     try checks.equal(
       store.selectedForwardID, store.forwardingSessions.first?.identifier, "selection")
+    try checks.expect(!store.isSheetOperationInFlight, "operation finished")
+    try checks.expect(store.sheetOperationError == nil, "no operation error")
+    try checks.expect(store.activeSheet == nil, "sheet closed")
   }
 
   checks.test("create project writes mutagen.yml and registers the folder") {

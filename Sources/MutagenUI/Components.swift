@@ -1,3 +1,4 @@
+import AppKit
 import MutagenCore
 import SwiftUI
 
@@ -559,15 +560,28 @@ public struct EmptyStateView: View {
   var symbolName: String
   var title: String
   var message: String
+  var actionTitle: String?
+  var actionSymbol: String?
+  var action: (() -> Void)?
 
-  public init(symbolName: String, title: String, message: String) {
+  public init(
+    symbolName: String,
+    title: String,
+    message: String,
+    actionTitle: String? = nil,
+    actionSymbol: String? = "plus",
+    action: (() -> Void)? = nil
+  ) {
     self.symbolName = symbolName
     self.title = title
     self.message = message
+    self.actionTitle = actionTitle
+    self.actionSymbol = actionSymbol
+    self.action = action
   }
 
   public var body: some View {
-    VStack(spacing: 8) {
+    VStack(spacing: 12) {
       Image(systemName: symbolName)
         .font(.system(size: 26, weight: .light))
         .foregroundStyle(Theme.tertiaryText)
@@ -578,9 +592,119 @@ public struct EmptyStateView: View {
         .font(.system(size: 11.5))
         .foregroundStyle(Theme.tertiaryText)
         .multilineTextAlignment(.center)
-        .frame(maxWidth: 260)
+        .frame(maxWidth: 280)
+      if let actionTitle, let action {
+        PrimaryButton(title: actionTitle, symbolName: actionSymbol, action: action)
+          .padding(.top, 2)
+      }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+}
+
+// MARK: - Mutagen Setup Card
+
+/// First-run guidance shown when the Mutagen CLI cannot be found.
+public struct MutagenSetupCard: View {
+  public static let installCommand = "brew install mutagen-io/mutagen/mutagen"
+  public static let installGuideURL = URL(
+    string: "https://mutagen.io/documentation/introduction/installation/")!
+
+  var onRetry: () -> Void
+
+  @StateObject private var copyFeedback = CopyFeedbackModel()
+
+  public init(onRetry: @escaping () -> Void) {
+    self.onRetry = onRetry
+  }
+
+  public var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      HStack(alignment: .top, spacing: 10) {
+        Image(systemName: "shippingbox.fill")
+          .font(.system(size: 18, weight: .semibold))
+          .foregroundStyle(Theme.blue)
+          .padding(.top, 1)
+        VStack(alignment: .leading, spacing: 4) {
+          Text("Install the Mutagen CLI")
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Theme.primaryText)
+          Text(
+            "This app drives the Mutagen daemon through the official `mutagen` command. Install the CLI once, then press Retry."
+          )
+          .font(.system(size: 11.5))
+          .foregroundStyle(Theme.secondaryText)
+          .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+
+      VStack(alignment: .leading, spacing: 6) {
+        Text("1. Install")
+          .font(.system(size: 10.5, weight: .bold))
+          .foregroundStyle(Theme.tertiaryText)
+        HStack(spacing: 8) {
+          Text(Self.installCommand)
+            .font(.system(size: 11.5, design: .monospaced))
+            .foregroundStyle(Theme.primaryText)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+              RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color.black.opacity(0.04))
+            )
+            .overlay(
+              RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .stroke(Color.black.opacity(0.08), lineWidth: 1)
+            )
+          Button {
+            Clipboard.copy(Self.installCommand)
+            copyFeedback.markCopied()
+          } label: {
+            Text(copyFeedback.copied ? "Copied" : "Copy")
+              .font(.system(size: 11, weight: .semibold))
+              .foregroundStyle(Theme.blue)
+              .padding(.horizontal, 10)
+              .padding(.vertical, 8)
+              .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                  .fill(Theme.blue.opacity(0.12))
+              )
+          }
+          .buttonStyle(.plain)
+        }
+        Text("2. Confirm with `mutagen version`, then retry below.")
+          .font(.system(size: 11))
+          .foregroundStyle(Theme.secondaryText)
+      }
+
+      HStack(spacing: 8) {
+        PrimaryButton(title: "Retry", symbolName: "arrow.clockwise") {
+          onRetry()
+        }
+        Button {
+          NSWorkspace.shared.open(Self.installGuideURL)
+        } label: {
+          Label("Installation guide", systemImage: "safari")
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(Theme.secondaryText)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+        }
+        .buttonStyle(.plain)
+      }
+    }
+    .padding(16)
+    .frame(maxWidth: 460)
+    .background(
+      RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .fill(Color.white)
+    )
+    .overlay(
+      RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .stroke(Theme.blue.opacity(0.22), lineWidth: 1)
+    )
+    .shadow(color: Color.black.opacity(0.08), radius: 16, y: 6)
   }
 }
 
@@ -727,7 +851,17 @@ public struct DataSourceBanner: View {
   public init() {}
 
   public var body: some View {
-    if let error = store.loadError {
+    if store.isMutagenMissing {
+      InlineBanner(
+        kind: .warning,
+        title: "Mutagen CLI not found",
+        message:
+          "Install it with `brew install mutagen-io/mutagen/mutagen`, then press Retry. Finder launches do not see a custom shell PATH.",
+        actionTitle: "Retry"
+      ) {
+        store.reload()
+      }
+    } else if let error = store.loadError {
       InlineBanner(
         kind: .error,
         title: "Cannot reach the Mutagen daemon",

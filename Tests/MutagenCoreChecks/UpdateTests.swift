@@ -59,4 +59,39 @@ func checkUpdates(_ checks: CheckRunner) {
       "https://api.github.com/repos/ConvolutedDog/mutagen-app/releases/latest",
       "API URL")
   }
+
+  checks.test("update errors explain rate limits and missing releases") {
+    try checks.equal(
+      UpdateError.rateLimited.errorDescription,
+      "GitHub's API rate limit has been reached. Try again later.",
+      "rate limit copy")
+    try checks.expect(
+      UpdateError.noReleases.errorDescription?.contains("public") == true,
+      "private/no-release guidance")
+    try checks.expect(
+      UpdateError.missingAsset("zip").errorDescription?.contains("zip") == true,
+      "missing asset copy")
+    try checks.expect(
+      UpdateError.notWritable("/Applications").errorDescription?
+        .contains("~/Applications") == true,
+      "writable install guidance")
+  }
+
+  checks.test("update release decoding rejects missing zip assets") {
+    let json = """
+      {
+        "tag_name": "v0.2.0",
+        "name": "Mutagen 0.2.0",
+        "body": "",
+        "html_url": "https://github.com/ConvolutedDog/mutagen-app/releases/tag/v0.2.0",
+        "assets": []
+      }
+      """
+    do {
+      _ = try UpdateSupport.decodeRelease(from: Data(json.utf8))
+      try checks.expect(false, "expected missing asset failure")
+    } catch let error as UpdateError {
+      try checks.equal(error, .missingAsset("zip"), "missing zip")
+    }
+  }
 }

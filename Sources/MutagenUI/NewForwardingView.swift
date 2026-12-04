@@ -64,6 +64,7 @@ public struct NewForwardingView: View {
       ScrollableStack {
         VStack(alignment: .leading, spacing: 16) {
           nameField
+          reverseForwardHint
           endpointRow
           behaviorSection
           advancedSection
@@ -77,6 +78,7 @@ public struct NewForwardingView: View {
     }
     .frame(width: Self.panelSize.width, height: Self.panelSize.height)
     .background(Theme.detailBackground)
+    .interactiveDismissDisabled(store.isSheetOperationInFlight)
     .alert("Duplicate port forward", isPresented: duplicateAlertBinding) {
       Button("OK", role: .cancel) { store.duplicateWarning = nil }
     } message: {
@@ -91,6 +93,25 @@ public struct NewForwardingView: View {
   }
 
   // MARK: Header
+
+  @ViewBuilder
+  private var reverseForwardHint: some View {
+    if store.forwardingDraft.source.transport != .local {
+      Label(
+        "Reverse forward: the listener is created on the remote source endpoint.",
+        systemImage: "arrow.uturn.left"
+      )
+      .font(.system(size: 10.5))
+      .foregroundStyle(Theme.amber)
+      .padding(.horizontal, 10)
+      .padding(.vertical, 7)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+          .fill(Theme.amber.opacity(0.08))
+      )
+    }
+  }
 
   private var header: some View {
     HStack(alignment: .top, spacing: 11) {
@@ -519,13 +540,28 @@ public struct NewForwardingView: View {
 
   private var footer: some View {
     HStack(spacing: 9) {
-      if !store.forwardingDraft.isValid {
+      if store.isSheetOperationInFlight {
+        HStack(spacing: 6) {
+          ProgressView()
+            .controlSize(.small)
+          Text(operationLabel)
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.secondaryText)
+        }
+      } else if let error = store.sheetOperationError {
+        Label(error, systemImage: "exclamationmark.triangle.fill")
+          .font(.system(size: 11))
+          .foregroundStyle(Theme.red)
+          .lineLimit(2)
+          .fixedSize(horizontal: false, vertical: true)
+      } else if !store.forwardingDraft.isValid {
         Label("Enter a valid source and destination", systemImage: "exclamationmark.circle")
           .font(.system(size: 11))
           .foregroundStyle(Theme.tertiaryText)
       }
       Spacer()
       SecondaryButton(title: "Cancel", action: { dismiss() })
+        .disabled(store.isSheetOperationInFlight)
       PrimaryButton(
         title: mode.actionTitle,
         symbolName: mode.actionSymbol,
@@ -533,6 +569,7 @@ public struct NewForwardingView: View {
       ) {
         apply()
       }
+      .disabled(!store.forwardingDraft.isValid || store.isSheetOperationInFlight)
     }
     .padding(.horizontal, 20)
     .padding(.vertical, 13)
@@ -559,7 +596,13 @@ public struct NewForwardingView: View {
       }
       store.applyForwardEdit(session, draft: store.forwardingDraft)
     }
-    dismiss()
+  }
+
+  private var operationLabel: String {
+    switch mode {
+    case .create: return "Creating…"
+    case .edit: return "Saving…"
+    }
   }
 
   private var duplicateAlertBinding: Binding<Bool> {

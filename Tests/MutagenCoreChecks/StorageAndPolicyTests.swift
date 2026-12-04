@@ -62,4 +62,66 @@ func checkStorageAndPolicies(_ checks: CheckRunner) {
     try checks.expect(!DataSource.live.symbolName.isEmpty, "live symbol")
     try checks.expect(!DataSource.fixtures.symbolName.isEmpty, "fixtures symbol")
   }
+
+  checks.test("CLI resolves executable binary paths and can rediscover") {
+    if let found = MutagenCLI.locateBinary() {
+      let cli = MutagenCLI(binaryPath: found)
+      try checks.expect(cli.isAvailable, "installed path is available")
+      try checks.equal(cli.resolvedBinaryPath(), found, "resolved path")
+
+      let stale = MutagenCLI(binaryPath: "/tmp/mutagen-missing-\(UUID().uuidString)")
+      try checks.expect(stale.isAvailable, "stale path falls back to a real install")
+      try checks.equal(stale.resolvedBinaryPath(), found, "fallback path")
+    } else {
+      let missing = MutagenCLI(binaryPath: "/tmp/mutagen-missing-\(UUID().uuidString)")
+      try checks.expect(!missing.isAvailable, "no CLI anywhere")
+    }
+  }
+
+  checks.test("identical daemon snapshots are treated as unchanged") {
+    let sync = Fixtures.syncSessions
+    let forwards = Fixtures.forwardingSessions
+    let projects = AppStore.sampleProjects()
+    let daemon = Fixtures.daemon
+    let snapshot = MutagenSnapshot(
+      syncSessions: sync,
+      forwardingSessions: forwards,
+      projects: projects,
+      daemon: daemon
+    )
+    try checks.expect(
+      SnapshotDiff.isUnchanged(
+        currentSync: sync,
+        currentForwards: forwards,
+        currentProjects: projects,
+        currentDaemon: daemon,
+        incoming: snapshot),
+      "equal snapshot")
+
+    var changedDaemon = daemon
+    changedDaemon.pid = (daemon.pid ?? 0) + 1
+    let changed = MutagenSnapshot(
+      syncSessions: sync,
+      forwardingSessions: forwards,
+      projects: projects,
+      daemon: changedDaemon
+    )
+    try checks.expect(
+      !SnapshotDiff.isUnchanged(
+        currentSync: sync,
+        currentForwards: forwards,
+        currentProjects: projects,
+        currentDaemon: daemon,
+        incoming: changed),
+      "daemon change is detected")
+  }
+
+  checks.test("accessory policy follows visible main windows") {
+    try checks.expect(
+      WindowPresentationPolicy.shouldEnterAccessoryMode(hasVisibleMainWindow: false),
+      "no window -> accessory")
+    try checks.expect(
+      !WindowPresentationPolicy.shouldEnterAccessoryMode(hasVisibleMainWindow: true),
+      "visible window -> regular")
+  }
 }

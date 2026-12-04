@@ -120,4 +120,27 @@ func checkSessionListFiltering(_ checks: CheckRunner) {
     try checks.expect(
       !SessionListFiltering.matches(forward: session, query: "redis"), "non-match")
   }
+
+  checks.test("forward search matches SSH host and formatted URL") {
+    let session = ForwardingSession(
+      identifier: "fwrd_ssh",
+      name: "remote-db",
+      status: .forwarding,
+      source: ForwardingEndpoint(
+        transport: .local, endpoint: "tcp:localhost:15432", connected: true),
+      destination: ForwardingEndpoint(
+        transport: .ssh,
+        user: "deploy",
+        host: "prod.example.com",
+        port: 22,
+        endpoint: "tcp:localhost:5432",
+        connected: true)
+    )
+    try checks.expect(
+      SessionListFiltering.matches(forward: session, query: "prod.example"),
+      "destination host")
+    try checks.expect(
+      SessionListFiltering.matches(forward: session, query: "deploy@"),
+      "formatted user@host")
+  }
 }

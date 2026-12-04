@@ -21,6 +21,8 @@
 #   ./$SCRIPT_NAME smoke                   Run an isolated sync/forward/project smoke test
 #   ./$SCRIPT_NAME fixtures [debug|release] Launch with bundled sample data (no daemon writes)
 #   ./$SCRIPT_NAME bridge [debug|release]  Build the Go bridge (talks to the daemon)
+#   ./$SCRIPT_NAME dmg [debug|release]     Build a drag-and-drop DMG for the packaged app
+#   ./$SCRIPT_NAME release-artifacts [ver] Bundle, sign/notarize when configured, zip + dmg
 #
 # Environment variables:
 #   SWIFT_MODULE_CACHE      Module cache path (default: /tmp/mutagen-module-cache)
@@ -28,6 +30,9 @@
 #   BUNDLE_ID               App bundle identifier (default: io.mutagen.macapp)
 #   MUTAGEN_DATA_DIRECTORY  mutagen data directory (default: ~/.mutagen)
 #   MUTAGEN_APP_DATA_SOURCE  "live" (default) or "fixtures" to use sample data
+#   CODESIGN_IDENTITY       Developer ID Application identity (else ad-hoc)
+#   APPLE_ID / APPLE_TEAM_ID / APPLE_APP_SPECIFIC_PASSWORD
+#                           Optional notarytool credentials for release-artifacts
 #
 set -euo pipefail
 
@@ -38,7 +43,7 @@ cd "$ROOT"
 SCRIPT_NAME="${BASH_SOURCE[0]##*/}"
 
 APP_NAME="MutagenApp"
-APP_VERSION="${APP_VERSION:-0.1.0}"
+APP_VERSION="${APP_VERSION:-0.0.1}"
 APP_VERSION="${APP_VERSION#v}"
 APP_BUILD="${APP_BUILD:-1}"
 MODULE_CACHE="${SWIFT_MODULE_CACHE:-/tmp/mutagen-module-cache}"
@@ -54,6 +59,12 @@ DEMO_DATA_DIR="$DEMO_DIR/data"
 DEMO_ROOTS="$DEMO_DIR/roots"
 DEMO_PROJECTS="$DEMO_DIR/projects"
 DEMO_LOCAL_STORE="$HOME/Library/Application Support/MutagenApp/local-store-demo.json"
+DIST_DIR="${DIST_DIR:-$BUILD_DIR/dist}"
+ENTITLEMENTS="$ROOT/packaging/MutagenApp.entitlements"
+CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
+APPLE_ID="${APPLE_ID:-}"
+APPLE_TEAM_ID="${APPLE_TEAM_ID:-}"
+APPLE_APP_SPECIFIC_PASSWORD="${APPLE_APP_SPECIFIC_PASSWORD:-${NOTARIZE_PASSWORD:-}}"
 
 # ---------- output ----------
 if [[ -t 1 ]]; then
@@ -659,12 +670,106 @@ cmd_bundle() {
 </plist>
 PLIST
   plutil -lint "$app/Contents/Info.plist" >/dev/null
-  # Ad-hoc signature, otherwise Gatekeeper may refuse to launch the bundle.
-  if command -v codesign >/dev/null 2>&1; then
-    codesign --force --sign - "$app" >/dev/null 2>&1 || warn "ad-hoc signing failed"
-  fi
+  sign_app "$app"
   ok "created $app"
   info "open \"$app\""
+}
+
+sign_app() {
+  local app="$1"
+  command -v codesign >/dev/null 2>&1 || {
+    warn "codesign not available; leaving unsigned"
+    return 0
+  }
+
+  if [[ -n "$CODESIGN_IDENTITY" ]]; then
+    step "Signing with Developer ID"
+    local entitlements_args=()
+    if [[ -f "$ENTITLEMENTS" ]]; then
+      entitlements_args=(--entitlements "$ENTITLEMENTS")
+    fi
+    codesign --force --options runtime --timestamp \
+      "${entitlements_args[@]}" \
+      --sign "$CODESIGN_IDENTITY" "$app"
+    codesign --verify --deep --strict "$app"
+    ok "signed with $CODESIGN_IDENTITY"
+  else
+    # Ad-hoc signature keeps local/CI bundles launchable without a certificate.
+    codesign --force --sign - "$app" >/dev/null 2>&1 || warn "ad-hoc signing failed"
+    info "ad-hoc signature (set CODESIGN_IDENTITY for distribution)"
+  fi
+}
+
+notarize_app() {
+  local app="$1"
+  if [[ -z "$APPLE_ID" || -z "$APPLE_TEAM_ID" || -z "$APPLE_APP_SPECIFIC_PASSWORD" ]]; then
+    warn "skipping notarization (APPLE_ID / APPLE_TEAM_ID / APPLE_APP_SPECIFIC_PASSWORD not set)"
+    return 0
+  fi
+  if [[ -z "$CODESIGN_IDENTITY" ]]; then
+    warn "skipping notarization without CODESIGN_IDENTITY"
+    return 0
+  fi
+
+  step "Notarizing $app"
+  local zip
+  zip="$(mktemp -t MutagenNotarizeXXXXXX).zip"
+  ditto -c -k --keepParent "$app" "$zip"
+  xcrun notarytool submit "$zip" \
+    --apple-id "$APPLE_ID" \
+    --team-id "$APPLE_TEAM_ID" \
+    --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+    --wait
+  xcrun stapler staple "$app"
+  spctl --assess --type execute --verbose "$app" || warn "spctl assessment reported a warning"
+  rm -f "$zip"
+  ok "notarized"
+}
+
+cmd_dmg() {
+  local cfg
+  cfg="$(parse_config "${1:-release}")"
+  local app
+  app="$(bundle_path "$cfg")"
+  [[ -d "$app" ]] || die "missing $app — run ./$SCRIPT_NAME bundle $cfg first"
+
+  mkdir -p "$DIST_DIR"
+  local version="$APP_VERSION"
+  local dmg="$DIST_DIR/MutagenApp-${version}.dmg"
+  local stage
+  stage="$(mktemp -d -t MutagenDMG)"
+  step "Building DMG $dmg"
+  cp -R "$app" "$stage/Mutagen.app"
+  ln -s /Applications "$stage/Applications"
+  rm -f "$dmg"
+  hdiutil create -volname "Mutagen" -srcfolder "$stage" -ov -format UDZO "$dmg" >/dev/null
+  shasum -a 256 "$dmg" >"$dmg.sha256"
+  rm -rf "$stage"
+  ok "created $dmg"
+}
+
+cmd_release_artifacts() {
+  local version="${1:-$APP_VERSION}"
+  version="${version#v}"
+  [[ "$version" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] ||
+    die "usage: ./$SCRIPT_NAME release-artifacts <version>  (e.g. 0.2.0)"
+  APP_VERSION="$version"
+  export APP_VERSION
+
+  cmd_check release
+  cmd_bundle release
+  local app
+  app="$(bundle_path release)"
+  notarize_app "$app"
+
+  mkdir -p "$DIST_DIR"
+  local zip="$DIST_DIR/MutagenApp-${APP_VERSION}.zip"
+  step "Writing release artifacts to $DIST_DIR"
+  rm -f "$zip" "$zip.sha256"
+  ditto -c -k --keepParent "$app" "$zip"
+  shasum -a 256 "$zip" >"$zip.sha256"
+  cmd_dmg release
+  ok "release artifacts ready in $DIST_DIR"
 }
 
 cmd_open() {
@@ -810,6 +915,8 @@ Mutagen macOS app — developer script
   ./$SCRIPT_NAME smoke                            Run an isolated sync/forward/project smoke test
   ./$SCRIPT_NAME fixtures [debug|release]         Launch with bundled sample data (no daemon writes)
   ./$SCRIPT_NAME bridge [debug|release]           Build the Go bridge (talks to the daemon)
+  ./$SCRIPT_NAME dmg [debug|release]              Package a drag-and-drop DMG into build/dist/
+  ./$SCRIPT_NAME release-artifacts <version>      Signed/notarized zip + dmg when credentials exist
 
 Examples:
   ./$SCRIPT_NAME build release                    # release build
@@ -824,6 +931,7 @@ Examples:
   ./$SCRIPT_NAME smoke                            # integration smoke test for demo data
   ./$SCRIPT_NAME fixtures                         # bundled sample data, no daemon writes
   ./$SCRIPT_NAME check release                    # CI: tests + release build
+  ./$SCRIPT_NAME release-artifacts 0.2.0          # zip + dmg (+ notarize if configured)
 
 Notes:
   SwiftPM's progress bar stays attached to the terminal and refreshes in place
@@ -905,6 +1013,14 @@ fixtures | fixture)
 bridge)
   shift
   cmd_bridge "$@"
+  ;;
+dmg)
+  shift
+  cmd_dmg "$@"
+  ;;
+release-artifacts | release_artifacts | dist)
+  shift
+  cmd_release_artifacts "$@"
   ;;
 *) die "unknown command '$1' (try './$SCRIPT_NAME help')" ;;
 esac

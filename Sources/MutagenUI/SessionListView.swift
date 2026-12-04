@@ -18,8 +18,12 @@ public struct SessionListView: View {
         EmptyStateView(
           symbolName: emptyStateSymbol,
           title: emptyStateTitle,
-          message: emptyStateMessage
-        )
+          message: emptyStateMessage,
+          actionTitle: store.syncSessions.isEmpty ? "New Sync Session" : nil,
+          actionSymbol: "plus"
+        ) {
+          store.beginCreateSession()
+        }
       } else {
         ScrollableStack(fadeColor: Theme.listBackground) {
           VStack(spacing: 0) {

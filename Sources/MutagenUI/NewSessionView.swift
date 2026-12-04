@@ -90,6 +90,7 @@ public struct NewSessionView: View {
     }
     .frame(width: Self.panelSize.width, height: Self.panelSize.height)
     .background(Theme.detailBackground)
+    .interactiveDismissDisabled(store.isSheetOperationInFlight)
     .alert("Duplicate session", isPresented: duplicateAlertBinding) {
       Button("OK", role: .cancel) { store.duplicateWarning = nil }
     } message: {
@@ -695,13 +696,28 @@ public struct NewSessionView: View {
 
   private var footer: some View {
     HStack(spacing: 9) {
-      if !store.draft.isValid {
+      if store.isSheetOperationInFlight {
+        HStack(spacing: 6) {
+          ProgressView()
+            .controlSize(.small)
+          Text(operationLabel)
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.secondaryText)
+        }
+      } else if let error = store.sheetOperationError {
+        Label(error, systemImage: "exclamationmark.triangle.fill")
+          .font(.system(size: 11))
+          .foregroundStyle(Theme.red)
+          .lineLimit(2)
+          .fixedSize(horizontal: false, vertical: true)
+      } else if !store.draft.isValid {
         Label("Enter a path for both endpoints", systemImage: "exclamationmark.circle")
           .font(.system(size: 11))
           .foregroundStyle(Theme.tertiaryText)
       }
       Spacer()
       SecondaryButton(title: "Cancel", action: { dismiss() })
+        .disabled(store.isSheetOperationInFlight)
       PrimaryButton(
         title: mode.actionTitle,
         symbolName: mode.actionSymbol,
@@ -709,6 +725,7 @@ public struct NewSessionView: View {
       ) {
         apply()
       }
+      .disabled(!store.draft.isValid || store.isSheetOperationInFlight)
     }
     .padding(.horizontal, 20)
     .padding(.vertical, 13)
@@ -738,8 +755,15 @@ public struct NewSessionView: View {
       store.applyEdit(session, draft: store.draft)
     case .editArchived(let archived):
       store.updateArchived(archived, draft: store.draft)
+      dismiss()
     }
-    dismiss()
+  }
+
+  private var operationLabel: String {
+    switch mode {
+    case .create: return "Creating…"
+    case .edit, .editArchived: return "Saving…"
+    }
   }
 
   private var duplicateAlertBinding: Binding<Bool> {

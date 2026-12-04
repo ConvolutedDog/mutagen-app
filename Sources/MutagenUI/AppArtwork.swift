@@ -12,7 +12,7 @@ public enum AppArtwork {
   public static var menuBarIcon: NSImage? {
     guard let image = load("MenuBarIcon") else { return nil }
     image.isTemplate = true
-    image.size = NSSize(width: 18, height: 18)
+    image.size = NSSize(width: 20, height: 20)
     return image
   }
 

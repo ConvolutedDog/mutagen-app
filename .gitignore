@@ -33,4 +33,6 @@ references/mutagen/
 # Temporary archives produced by release jobs
 MutagenApp-*.zip
 MutagenApp-*.zip.sha256
+MutagenApp-*.dmg
+MutagenApp-*.dmg.sha256
 

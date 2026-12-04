@@ -33,20 +33,15 @@ public struct ProjectListView: View {
       Rectangle().fill(Theme.hairline).frame(height: 1)
 
       if store.projects.isEmpty {
-        ZStack {
-          EmptyStateView(
-            symbolName: "square.stack.3d.up",
-            title: "No projects yet",
-            message:
-              "Create a project to orchestrate synchronization and forwarding sessions with a mutagen.yml file."
-          )
-          VStack {
-            Spacer()
-            PrimaryButton(title: "New Project", symbolName: "plus") {
-              store.beginCreateProject()
-            }
-            .padding(.bottom, 28)
-          }
+        EmptyStateView(
+          symbolName: "square.stack.3d.up",
+          title: "No projects yet",
+          message:
+            "Create a project to orchestrate synchronization and forwarding sessions with a mutagen.yml file.",
+          actionTitle: "New Project",
+          actionSymbol: "plus"
+        ) {
+          store.beginCreateProject()
         }
       } else {
         ScrollableStack(fadeColor: Theme.listBackground) {

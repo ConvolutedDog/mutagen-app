@@ -52,6 +52,9 @@ public struct SidebarView: View {
         Text("File sync for macOS")
           .font(.system(size: 9.5))
           .foregroundStyle(Theme.tertiaryText)
+        Text("Version \(AppBuildInfo.version)")
+          .font(.system(size: 9.5, weight: .medium))
+          .foregroundStyle(Theme.tertiaryText)
       }
       Spacer()
     }
@@ -63,9 +66,18 @@ public struct SidebarView: View {
   // MARK: Search
 
   private var searchField: some View {
-    SearchField(text: $store.searchText, placeholder: "Search sessions")
+    SearchField(text: $store.searchText, placeholder: searchPlaceholder)
       .padding(.horizontal, 10)
       .padding(.bottom, 12)
+  }
+
+  private var searchPlaceholder: String {
+    switch store.section {
+    case .sync: return "Search sessions"
+    case .forwarding: return "Search port forwards"
+    case .projects: return "Search projects"
+    case .archived: return "Search archive"
+    }
   }
 
   // MARK: Sections
@@ -195,8 +207,8 @@ public struct SidebarView: View {
         .font(.system(size: 9.5, weight: .semibold))
         .foregroundStyle(dataSourceTint)
       Text(dataSourceTitle)
-        .font(.system(size: 9.5, weight: .medium))
-        .foregroundStyle(Theme.tertiaryText)
+        .font(.system(size: 9.5, weight: .semibold))
+        .foregroundStyle(dataSourceTint)
       Spacer(minLength: 4)
       if store.isLive, !store.isPreviewData, let lastLoadedAt = store.lastLoadedAt {
         Text(Format.relativeDate(lastLoadedAt))
@@ -207,19 +219,19 @@ public struct SidebarView: View {
   }
 
   private var dataSourceTitle: String {
-    if store.isPreviewData { return "Sample data" }
-    if !store.isLive { return "Sample data" }
-    if store.isDemoProfile { return "Demo data" }
-    if store.isUsingIsolatedDaemon { return "Isolated daemon" }
-    return "Live data"
+    MenuBarPresentation.dataSourceTitle(
+      isPreviewData: store.isPreviewData,
+      isLive: store.isLive,
+      isDemoProfile: store.isDemoProfile,
+      isIsolatedDaemon: store.isUsingIsolatedDaemon)
   }
 
   private var dataSourceSymbol: String {
-    if store.isPreviewData { return "shippingbox" }
-    if !store.isLive { return "shippingbox" }
-    if store.isDemoProfile { return "testtube.2" }
-    if store.isUsingIsolatedDaemon { return "externaldrive.connected.to.line.below" }
-    return "dot.radiowaves.left.and.right"
+    MenuBarPresentation.dataSourceSymbol(
+      isPreviewData: store.isPreviewData,
+      isLive: store.isLive,
+      isDemoProfile: store.isDemoProfile,
+      isIsolatedDaemon: store.isUsingIsolatedDaemon)
   }
 
   private var dataSourceTint: Color {

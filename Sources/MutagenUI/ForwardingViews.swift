@@ -42,8 +42,12 @@ public struct ForwardingListView: View {
           symbolName: "network",
           title: "No port forwards",
           message:
-            "Port forwards expose a remote port on your machine. None are configured right now."
-        )
+            "Port forwards expose a remote port on your machine. None are configured right now.",
+          actionTitle: "New Port Forward",
+          actionSymbol: "plus"
+        ) {
+          store.beginCreateForward()
+        }
       } else {
         ScrollableStack(fadeColor: Theme.listBackground) {
           VStack(spacing: 0) {

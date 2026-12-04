@@ -268,7 +268,7 @@ public struct UpdateBanner: View {
           .font(.system(size: 15, weight: .semibold))
           .foregroundStyle(Theme.accent)
         VStack(alignment: .leading, spacing: 1) {
-          Text("Mutagen \(release.version) is available")
+          Text("Mutagen \(release.version.description) is available")
             .font(.system(size: 11.5, weight: .semibold))
             .foregroundStyle(Theme.primaryText)
           Text("A new version is ready to install.")

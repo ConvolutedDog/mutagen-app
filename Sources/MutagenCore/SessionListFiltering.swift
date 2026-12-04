@@ -55,6 +55,13 @@ public enum SessionListFiltering {
       session.identifier,
       session.source.endpoint,
       session.destination.endpoint,
+      session.source.formattedURL,
+      session.destination.formattedURL,
+      session.source.user ?? "",
+      session.source.host ?? "",
+      session.destination.user ?? "",
+      session.destination.host ?? "",
+      session.lastError ?? "",
     ] + labelTokens(session.labels))
       .joined(separator: " ")
       .lowercased()

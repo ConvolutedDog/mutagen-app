@@ -76,7 +76,20 @@ public struct MutagenCLI: Sendable {
   }
 
   /// Whether a usable `mutagen` binary was found.
-  public var isAvailable: Bool { binaryPath != nil }
+  ///
+  /// Re-probes the filesystem when the cached path is missing or stale so a
+  /// Retry after installing Mutagen can succeed without relaunching the app.
+  public var isAvailable: Bool {
+    resolvedBinaryPath() != nil
+  }
+
+  /// Returns a currently executable Mutagen binary, re-probing if needed.
+  public func resolvedBinaryPath() -> String? {
+    if let binaryPath, FileManager.default.isExecutableFile(atPath: binaryPath) {
+      return binaryPath
+    }
+    return Self.locateBinary()
+  }
 
   // MARK: Binary discovery
 
@@ -210,9 +223,11 @@ public struct MutagenCLI: Sendable {
     timeout: TimeInterval = 25,
     workingDirectory: String? = nil
   ) throws -> String {
-    guard let binaryPath else { throw MutagenCLIError.notInstalled }
+    guard let executable = resolvedBinaryPath() else {
+      throw MutagenCLIError.notInstalled
+    }
     return try Self.run(
-      executable: binaryPath,
+      executable: executable,
       arguments: arguments,
       timeout: timeout,
       workingDirectory: workingDirectory

@@ -150,6 +150,37 @@ Implemented:
 The target repository is currently private and has no releases. In-app updates
 require it to be public and a `v*` release to exist.
 
+## 7. Menu bar refinements
+
+User feedback:
+
+- the menu bar status icon was too small compared with other apps;
+- after closing the window the Dock icon remained;
+- the menu only showed one summary line;
+- the menu should expose sessions, ports and projects as three rows with
+  submenu arrows, similar to the Tailscale status menu.
+
+Implemented:
+
+- trimmed and regenerated the menu bar template icon at 20 pt;
+- close policy now checks only visible main windows and switches to `.accessory`
+  so the Dock icon disappears;
+- reopening activates the app and moves the main window to the active Space;
+- the menu bar menu now has Sessions/Ports/Projects submenus with per-item
+  details, plus Show Mutagen, Check for Updates, New Sync Session and Quit.
+
+## 8. Final menu, feedback and window fixes
+
+- version baseline set to `0.0.1` and shown in the sidebar and menu bar;
+- menu bar submenu rows use coloured status dots and expose pause/resume,
+  flush/reset and terminate actions;
+- the main scene changed from `WindowGroup` to a single `Window`, and reopen
+  paths now route through the menu bar label so Show Mutagen reuses one window;
+- closing the main window reliably removes the Dock icon;
+- create/edit sheets stay open while the CLI runs, show a spinner, and display
+  inline errors (including SSH/forward timeouts) instead of dismissing silently;
+- Port Forward shows a reverse-forward hint when the source is remote.
+
 At the end of this session the repository is fully formatted, all 61 checks and
 the smoke test pass, and the release build succeeds.
 

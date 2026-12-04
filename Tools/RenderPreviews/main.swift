@@ -178,7 +178,7 @@ func run(outputDirectory: String) {
     checksumName: "MutagenApp-0.2.0.zip.sha256"
   )
   let updateController = UpdateController(
-    currentVersion: "0.1.0",
+    currentVersion: "0.0.1",
     initialState: .available(previewRelease)
   )
   render(
@@ -193,7 +193,7 @@ func run(outputDirectory: String) {
   // 22. Update banner in the main window
   let bannerStore = AppStore.preview()
   let bannerController = UpdateController(
-    currentVersion: "0.1.0",
+    currentVersion: "0.0.1",
     initialState: .available(previewRelease)
   )
   render(
@@ -302,6 +302,26 @@ func run(outputDirectory: String) {
       width: NewForwardingView.panelSize.width,
       height: NewForwardingView.panelSize.height + 38),
     name: "16-new-forward",
+    into: outputDirectory
+  )
+
+  // 21b. Port-forward creation failure feedback
+  let forwardErrorStore = AppStore.preview()
+  forwardErrorStore.forwardingDraft.source = ForwardingEndpointDraft(
+    transport: .local, address: "localhost:8090")
+  forwardErrorStore.forwardingDraft.destination = ForwardingEndpointDraft(
+    transport: .ssh, address: "localhost:8090", user: "deploy",
+    host: "example.com", port: "22")
+  forwardErrorStore.sheetOperationError =
+    "The mutagen command-line tool did not respond within 25 seconds."
+  render(
+    WindowChrome(title: "New Port Forward") {
+      NewForwardingView().environmentObject(forwardErrorStore)
+    },
+    size: CGSize(
+      width: NewForwardingView.panelSize.width,
+      height: NewForwardingView.panelSize.height + 38),
+    name: "25-forward-error",
     into: outputDirectory
   )
 

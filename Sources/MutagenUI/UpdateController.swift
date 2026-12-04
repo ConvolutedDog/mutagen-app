@@ -43,10 +43,7 @@ public final class UpdateController: ObservableObject {
   ) {
     self.repository = repository
     self.defaults = defaults
-    let version =
-      currentVersion
-      ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-      ?? "0.0.0"
+    let version = currentVersion ?? AppBuildInfo.version
     self.currentVersionString = version
     self.currentVersion = AppVersion(version) ?? AppVersion("0.0.0")!
     self.state = initialState
@@ -258,6 +255,9 @@ public final class UpdateController: ObservableObject {
     let (temporary, response) = try await URLSession.shared.download(
       for: request, delegate: delegate)
     try validate(response)
+    if FileManager.default.fileExists(atPath: destination.path) {
+      try FileManager.default.removeItem(at: destination)
+    }
     try FileManager.default.moveItem(at: temporary, to: destination)
   }
 

@@ -26,7 +26,7 @@ public struct RootView: View {
           .frame(maxWidth: .infinity)
       }
     }
-    .frame(minWidth: 1080, minHeight: 700)
+    .frame(minWidth: 960, minHeight: 640)
     .background(Theme.detailBackground)
     .overlay(alignment: .bottom) {
       if let toast = store.toast {
@@ -37,10 +37,22 @@ public struct RootView: View {
     }
     .animation(.easeInOut(duration: 0.18), value: store.toast)
     .onAppear {
-      if store.isLive, !store.isPreviewData {
+      if store.isLive, !store.isPreviewData, !store.isMutagenMissing {
         updates.checkForUpdates(interactive: false)
       }
     }
+  }
+
+  private var setupDetail: some View {
+    VStack {
+      Spacer(minLength: 0)
+      MutagenSetupCard {
+        store.reload()
+      }
+      Spacer(minLength: 0)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(Theme.detailBackground)
   }
 
   @ViewBuilder
@@ -61,7 +73,9 @@ public struct RootView: View {
   private var detail: some View {
     switch store.section {
     case .sync:
-      if let session = store.selectedSyncSession {
+      if store.isMutagenMissing {
+        setupDetail
+      } else if let session = store.selectedSyncSession {
         SessionDetailView(session: session)
       } else {
         EmptyStateView(
@@ -73,7 +87,9 @@ public struct RootView: View {
         .background(Theme.detailBackground)
       }
     case .forwarding:
-      if let session = store.selectedForwardingSession {
+      if store.isMutagenMissing {
+        setupDetail
+      } else if let session = store.selectedForwardingSession {
         ForwardingDetailView(session: session)
       } else {
         EmptyStateView(
@@ -84,7 +100,9 @@ public struct RootView: View {
         .background(Theme.detailBackground)
       }
     case .projects:
-      if let project = store.selectedProject {
+      if store.isMutagenMissing {
+        setupDetail
+      } else if let project = store.selectedProject {
         ProjectDetailView(project: project)
       } else {
         EmptyStateView(
