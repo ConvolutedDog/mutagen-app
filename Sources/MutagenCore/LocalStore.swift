@@ -145,7 +145,8 @@ public struct ArchivedForwardingSession: Codable, Hashable, Identifiable, Sendab
   public var restoreDraft: ForwardingDraft {
     var draft = ForwardingDraft()
     draft.name = name
-    draft.labelsText = labels
+    draft.labelsText =
+      labels
       .sorted { $0.key < $1.key }
       .map { "\($0.key)=\($0.value)" }
       .joined(separator: ", ")
