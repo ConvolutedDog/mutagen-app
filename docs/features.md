@@ -10,12 +10,15 @@ keep the explanatory empty state without a create action.
 
 If the app cannot find a `mutagen` binary (common when launched from Finder with
 a minimal `PATH`), the list banner switches to a warning and the detail column
-shows an install card:
+shows an install card with three choices:
 
-- the Homebrew command `brew install mutagen-io/mutagen/mutagen`;
-- a **Copy** button for that command;
-- a link to the official Mutagen installation guide;
-- a **Retry** action that re-probes Homebrew prefixes without relaunching.
+1. **Download from GitHub** — official Darwin archive into
+   `~/Library/Application Support/MutagenApp/cli/` (no Homebrew required);
+2. **Install with Homebrew** — runs `brew install mutagen-io/mutagen/mutagen`;
+3. **Install it yourself** — copyable Homebrew command plus the official guide;
+
+plus a **Retry** action that re-probes managed, Homebrew, and system prefixes
+without relaunching.
 
 Once the CLI is available, the normal session lists load as usual.
 
