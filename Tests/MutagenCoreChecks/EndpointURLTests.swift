@@ -17,19 +17,19 @@ func checkEndpointURLs(_ checks: CheckRunner) {
   }
 
   checks.test("home-relative path round-trips") {
-    let value = try checks.require(EndpointURL.parse("~/Github/tvm-latest"), "parse home path")
+    let value = try checks.require(EndpointURL.parse("~/Sites/aurora"), "parse home path")
     try checks.equal(value.transport, .local, "transport")
-    try checks.equal(value.formatted, "~/Github/tvm-latest", "format")
+    try checks.equal(value.formatted, "~/Sites/aurora", "format")
   }
 
   checks.test("SSH URL round-trips") {
-    let raw = "deploy@example.com:~/Github/tvm-latest"
+    let raw = "deploy@example.com:~/Sites/aurora"
     let value = try checks.require(EndpointURL.parse(raw), "parse SSH")
     try checks.equal(value.transport, .ssh, "transport")
     try checks.equal(value.user, "deploy", "user")
     try checks.equal(value.host, "example.com", "host")
     try checks.expect(value.port == nil, "port should be nil")
-    try checks.equal(value.path, "~/Github/tvm-latest", "path")
+    try checks.equal(value.path, "~/Sites/aurora", "path")
     try checks.equal(value.formatted, raw, "format")
   }
 

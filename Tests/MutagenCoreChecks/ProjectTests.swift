@@ -65,11 +65,11 @@ func checkProjects(_ checks: CheckRunner) {
     let folder = root.appendingPathComponent("anywhere")
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let yaml = folder.appendingPathComponent("tvm-latest-sync-test.yml")
+    let yaml = folder.appendingPathComponent("custom-sync-test.yml")
     try "sync:\n  demo:\n    alpha: \"./a\"\n    beta: \"./b\"\n".write(
       to: yaml, atomically: true, encoding: .utf8)
     try "proj_custom_lock_id\n".write(
-      to: folder.appendingPathComponent("tvm-latest-sync-test.yml.lock"),
+      to: folder.appendingPathComponent("custom-sync-test.yml.lock"),
       atomically: true,
       encoding: .utf8)
 

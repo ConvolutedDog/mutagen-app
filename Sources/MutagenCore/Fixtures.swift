@@ -385,9 +385,9 @@ public enum Fixtures {
   public static let archivedSessions: [ArchivedSession] = [
     ArchivedSession(
       identifier: "b71f0c93de45a2781cd",
-      name: "tvm-latest-sync",
-      alpha: "/Users/example/Desktop/Github/tvm-latest",
-      beta: "deploy@prod-01.acme.dev:~/Github/tvm-latest",
+      name: "ml-workspace-sync",
+      alpha: "/Users/example/Sites/ml-workspace",
+      beta: "deploy@prod-01.acme.dev:~/Sites/ml-workspace",
       mode: "two-way-safe",
       ignorePaths: ["build", "build-Debug", "build-Release"],
       ignoreVCS: true,

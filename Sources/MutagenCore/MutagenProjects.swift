@@ -115,27 +115,14 @@ public enum ProjectDiscovery {
   /// The lock file that accompanies the conventional configuration file.
   public static let lockFileName = configurationFileName + ".lock"
 
-  /// The directories that are scanned for projects by default.
+  /// Directories scanned for project YAML when no better signal exists.
   ///
-  /// These are only a convenience for conventional workspace layouts. Projects
-  /// started with `mutagen project start -f <anywhere>` are resolved by lock
-  /// content (Spotlight), not by guessing personal folders such as Downloads.
+  /// Only the process working directory is included. Do not guess personal
+  /// folders (`Downloads`, `Desktop`, `Projects`, …): running projects are
+  /// resolved via lock-file content (Spotlight), and users can register folders
+  /// or use Locate YAML for anything else.
   public static var defaultSearchRoots: [String] {
-    let home = FileManager.default.homeDirectoryForCurrentUser.path
-    var roots = [FileManager.default.currentDirectoryPath]
-    roots.append(contentsOf: [
-      home + "/Projects",
-      home + "/Developer",
-      home + "/Development",
-      home + "/Code",
-      home + "/code",
-      home + "/dev",
-      home + "/src",
-      home + "/workspace",
-      home + "/work",
-      home + "/repos",
-    ])
-    return roots
+    [FileManager.default.currentDirectoryPath]
   }
 
   /// Directories that are never descended into.
