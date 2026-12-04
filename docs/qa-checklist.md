@@ -132,8 +132,9 @@ check that still needs attention.
 - [x] Release workflow publishes zip/DMG and checksums on `v*` tags.
 - [x] Missing-asset / rate-limit / no-release error copy is covered by unit checks.
 - [x] Re-download overwrite no longer fails when the temp zip already exists.
-- [ ] The repository must be **public** before end users can check for updates.
-- [ ] Publish the first release and test the real check/download/install flow from `~/Applications`.
+- [x] The repository is **public** so anonymous `releases/latest` checks work.
+- [x] First `v0.0.1` release publishes zip/DMG + checksums the updater expects.
+- [ ] Test the real check/download/install flow from `~/Applications` against a newer tag.
 - [ ] Confirm clear errors when the GitHub API is rate-limited interactively.
 
 ## 11. First-run / missing CLI

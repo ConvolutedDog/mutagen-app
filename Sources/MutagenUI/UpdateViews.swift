@@ -143,12 +143,20 @@ public struct UpdateSheet: View {
       .padding(.top, 24)
 
     case .failed(let message):
-      statusBlock(
-        symbol: "exclamationmark.triangle.fill",
-        tint: Theme.red,
-        title: "Update failed",
-        message: message
-      )
+      VStack(alignment: .leading, spacing: 12) {
+        statusBlock(
+          symbol: "exclamationmark.triangle.fill",
+          tint: Theme.red,
+          title: "Update failed",
+          message: message
+        )
+        Text(
+          "Release feed: \(updates.repository.owner)/\(updates.repository.name). Use Release Notes to open the GitHub page, then Check Again."
+        )
+        .font(.system(size: 11))
+        .foregroundStyle(Theme.tertiaryText)
+        .fixedSize(horizontal: false, vertical: true)
+      }
     }
   }
 

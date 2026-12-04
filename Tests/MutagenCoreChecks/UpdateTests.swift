@@ -65,9 +65,10 @@ func checkUpdates(_ checks: CheckRunner) {
       UpdateError.rateLimited.errorDescription,
       "GitHub's API rate limit has been reached. Try again later.",
       "rate limit copy")
-    try checks.expect(
-      UpdateError.noReleases.errorDescription?.contains("public") == true,
-      "private/no-release guidance")
+    let noReleases = UpdateError.noReleases.errorDescription ?? ""
+    try checks.expect(noReleases.contains("public"), "public-repo guidance")
+    try checks.expect(noReleases.contains(".zip"), "zip asset guidance")
+    try checks.expect(noReleases.contains(".sha256"), "checksum asset guidance")
     try checks.expect(
       UpdateError.missingAsset("zip").errorDescription?.contains("zip") == true,
       "missing asset copy")

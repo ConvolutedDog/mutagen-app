@@ -131,7 +131,7 @@ public enum UpdateError: LocalizedError, Equatable {
       return "GitHub's API rate limit has been reached. Try again later."
     case .noReleases:
       return
-        "No published releases were found. The repository must be public and have at least one release."
+        "Could not load the latest GitHub release. The repository must be public, and it needs a published release that includes MutagenApp-<version>.zip plus a matching .sha256 checksum."
     case .invalidChecksum:
       return "The release checksum could not be parsed."
     case .checksumMismatch:
