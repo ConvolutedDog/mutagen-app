@@ -85,6 +85,102 @@ public struct ArchivedSession: Codable, Hashable, Identifiable, Sendable {
   }
 }
 
+// MARK: - Archived Forwarding Session
+
+/// A port forward that was terminated from the app but kept so it can be
+/// recreated without re-entering the source and destination.
+public struct ArchivedForwardingSession: Codable, Hashable, Identifiable, Sendable {
+  public var identifier: String
+  public var name: String
+  public var source: String
+  public var destination: String
+  public var labels: [String: String]
+  public var socketConfiguration: ForwardingSocketConfiguration?
+  public var sourceSocketConfiguration: ForwardingSocketConfiguration?
+  public var destinationSocketConfiguration: ForwardingSocketConfiguration?
+  public var archivedAt: Date
+
+  public var id: String { identifier }
+
+  /// Selection / list id that will not collide with sync archive identifiers.
+  public var archiveEntryID: String { "forward:\(identifier)" }
+
+  public init(
+    identifier: String,
+    name: String,
+    source: String,
+    destination: String,
+    labels: [String: String] = [:],
+    socketConfiguration: ForwardingSocketConfiguration? = nil,
+    sourceSocketConfiguration: ForwardingSocketConfiguration? = nil,
+    destinationSocketConfiguration: ForwardingSocketConfiguration? = nil,
+    archivedAt: Date = Date()
+  ) {
+    self.identifier = identifier
+    self.name = name
+    self.source = source
+    self.destination = destination
+    self.labels = labels
+    self.socketConfiguration = socketConfiguration
+    self.sourceSocketConfiguration = sourceSocketConfiguration
+    self.destinationSocketConfiguration = destinationSocketConfiguration
+    self.archivedAt = archivedAt
+  }
+
+  public init(session: ForwardingSession, archivedAt: Date = Date()) {
+    self.init(
+      identifier: session.identifier,
+      name: session.title,
+      source: session.source.formattedURL,
+      destination: session.destination.formattedURL,
+      labels: session.labels,
+      socketConfiguration: session.socketConfiguration,
+      sourceSocketConfiguration: session.source.socketConfiguration,
+      destinationSocketConfiguration: session.destination.socketConfiguration,
+      archivedAt: archivedAt
+    )
+  }
+
+  /// Draft used to recreate the forward with `mutagen forward create`.
+  public var restoreDraft: ForwardingDraft {
+    var draft = ForwardingDraft()
+    draft.name = name
+    draft.labelsText = labels
+      .sorted { $0.key < $1.key }
+      .map { "\($0.key)=\($0.value)" }
+      .joined(separator: ", ")
+    if let sourceURL = ForwardingURL.parse(source) {
+      draft.source = ForwardingEndpointDraft(url: sourceURL)
+    }
+    if let destinationURL = ForwardingURL.parse(destination) {
+      draft.destination = ForwardingEndpointDraft(url: destinationURL)
+    }
+    if let socket = socketConfiguration {
+      draft.socketOverwriteMode = socket.overwriteMode ?? ""
+      draft.socketOwner = socket.owner ?? ""
+      draft.socketGroup = socket.group ?? ""
+      draft.socketPermissionMode = socket.permissionMode ?? ""
+    }
+    if let socket = sourceSocketConfiguration {
+      draft.sourceOverwriteMode = socket.overwriteMode ?? ""
+      draft.sourceOwner = socket.owner ?? ""
+      draft.sourceGroup = socket.group ?? ""
+      draft.sourcePermissionMode = socket.permissionMode ?? ""
+    }
+    if let socket = destinationSocketConfiguration {
+      draft.destinationOverwriteMode = socket.overwriteMode ?? ""
+      draft.destinationOwner = socket.owner ?? ""
+      draft.destinationGroup = socket.group ?? ""
+      draft.destinationPermissionMode = socket.permissionMode ?? ""
+    }
+    return draft
+  }
+
+  public var restoreCommand: String {
+    restoreDraft.commandPreview
+  }
+}
+
 // MARK: - Local Store
 
 /// On-disk state that the daemon does not keep for us.
@@ -98,8 +194,10 @@ public final class LocalStore: @unchecked Sendable {
   public struct Contents: Codable, Sendable {
     /// Local display names, keyed by session identifier.
     public var aliases: [String: String]
-    /// Terminated sessions that can be restored.
+    /// Terminated sync sessions that can be restored.
     public var archived: [ArchivedSession]
+    /// Terminated port forwards that can be restored.
+    public var archivedForwards: [ArchivedForwardingSession]?
     /// Additional directories that contain a `mutagen.yml` project file.
     public var projectDirectories: [String]?
     /// Explicit project YAML paths (including custom `-f` names).
@@ -112,11 +210,13 @@ public final class LocalStore: @unchecked Sendable {
     public init(
       aliases: [String: String] = [:],
       archived: [ArchivedSession] = [],
+      archivedForwards: [ArchivedForwardingSession] = [],
       projectDirectories: [String] = [],
       projectConfigurationPaths: [String] = []
     ) {
       self.aliases = aliases
       self.archived = archived
+      self.archivedForwards = archivedForwards
       self.projectDirectories = projectDirectories
       self.projectConfigurationPaths = projectConfigurationPaths
     }

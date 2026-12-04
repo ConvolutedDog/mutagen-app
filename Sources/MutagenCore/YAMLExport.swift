@@ -36,17 +36,50 @@ public enum YAMLExport {
 
   /// A YAML document describing one port forward.
   public static func forwarding(session: ForwardingSession) -> String {
+    forwarding(
+      name: session.title,
+      source: session.source.formattedURL,
+      destination: session.destination.formattedURL,
+      labels: session.labels,
+      socketConfiguration: session.socketConfiguration,
+      sourceSocketConfiguration: session.source.socketConfiguration,
+      destinationSocketConfiguration: session.destination.socketConfiguration
+    )
+  }
+
+  /// A YAML document describing an archived port forward.
+  public static func forwarding(archived: ArchivedForwardingSession) -> String {
+    forwarding(
+      name: archived.name,
+      source: archived.source,
+      destination: archived.destination,
+      labels: archived.labels,
+      socketConfiguration: archived.socketConfiguration,
+      sourceSocketConfiguration: archived.sourceSocketConfiguration,
+      destinationSocketConfiguration: archived.destinationSocketConfiguration
+    )
+  }
+
+  private static func forwarding(
+    name: String,
+    source: String,
+    destination: String,
+    labels: [String: String],
+    socketConfiguration: ForwardingSocketConfiguration?,
+    sourceSocketConfiguration: ForwardingSocketConfiguration?,
+    destinationSocketConfiguration: ForwardingSocketConfiguration?
+  ) -> String {
     var lines = header("port forwarding session")
     lines.append("forward:")
-    lines.append("  \(quote(session.title)):")
-    lines.append("    source: \(quote(session.source.formattedURL))")
-    lines.append("    destination: \(quote(session.destination.formattedURL))")
-    appendLabels(session.labels, to: &lines, indent: 4)
-    appendSocketConfiguration(session.socketConfiguration, to: &lines, indent: 4)
+    lines.append("  \(quote(name)):")
+    lines.append("    source: \(quote(source))")
+    lines.append("    destination: \(quote(destination))")
+    appendLabels(labels, to: &lines, indent: 4)
+    appendSocketConfiguration(socketConfiguration, to: &lines, indent: 4)
     appendForwardSideConfiguration(
-      "configurationSource", session.source.socketConfiguration, to: &lines)
+      "configurationSource", sourceSocketConfiguration, to: &lines)
     appendForwardSideConfiguration(
-      "configurationDestination", session.destination.socketConfiguration, to: &lines)
+      "configurationDestination", destinationSocketConfiguration, to: &lines)
     lines.append("")
     return lines.joined(separator: "\n")
   }

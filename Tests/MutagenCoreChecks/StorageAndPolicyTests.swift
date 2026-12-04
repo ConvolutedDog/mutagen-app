@@ -14,9 +14,16 @@ func checkStorageAndPolicies(_ checks: CheckRunner) {
       beta: "/tmp/b",
       mode: "two-way-safe"
     )
+    let archivedForward = ArchivedForwardingSession(
+      identifier: "fwd_old",
+      name: "old-forward",
+      source: "tcp:localhost:8080",
+      destination: "example.com:22:tcp:localhost:80"
+    )
     let contents = LocalStore.Contents(
       aliases: ["sync_1": "Local Name"],
       archived: [archived],
+      archivedForwards: [archivedForward],
       projectDirectories: ["/tmp/projects"],
       projectConfigurationPaths: ["/tmp/projects/custom.yml"]
     )
@@ -26,6 +33,7 @@ func checkStorageAndPolicies(_ checks: CheckRunner) {
 
     try checks.equal(loaded.aliases, ["sync_1": "Local Name"], "aliases")
     try checks.equal(loaded.archived.first?.name, "old", "archived session")
+    try checks.equal(loaded.archivedForwards?.first?.name, "old-forward", "archived forward")
     try checks.equal(loaded.projectDirectories, ["/tmp/projects"], "project roots")
     try checks.equal(
       loaded.projectConfigurationPaths, ["/tmp/projects/custom.yml"], "project yaml paths")

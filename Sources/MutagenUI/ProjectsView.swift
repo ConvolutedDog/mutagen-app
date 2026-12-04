@@ -299,6 +299,10 @@ public struct ProjectDetailView: View {
       Button("Open Folder") {
         NSWorkspace.shared.open(URL(fileURLWithPath: project.path))
       }
+      Divider()
+      Button("Remove from App", role: .destructive) {
+        store.removeProject(project)
+      }
     } label: {
       Image(systemName: "ellipsis.circle")
         .font(.system(size: 12, weight: .semibold))

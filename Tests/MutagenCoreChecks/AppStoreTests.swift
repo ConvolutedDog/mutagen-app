@@ -59,6 +59,50 @@ func checkAppStore(_ checks: CheckRunner) {
       "archive should contain the session")
   }
 
+  checks.test("terminate archives the port forward") {
+    let store = makeStore()
+    let session = try checks.require(store.forwardingSessions.first, "missing fixture forward")
+    let count = store.forwardingSessions.count
+    store.terminate(session)
+
+    try checks.equal(store.forwardingSessions.count, count - 1, "forward count")
+    try checks.expect(
+      store.archivedForwards.contains { $0.name == session.title },
+      "archive should contain the forward")
+  }
+
+  checks.test("remove project unregisters without deleting YAML") {
+    let store = makeStore()
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("mutagen-project-remove-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    var draft = ProjectDraft()
+    draft.directory = root.path
+    draft.alphaURL = root.appendingPathComponent("alpha").path
+    draft.betaURL = root.appendingPathComponent("beta").path
+    draft.startAfterCreate = false
+    store.createProject(from: draft)
+    let configuration = (root.appendingPathComponent("mutagen.yml").path as NSString)
+      .standardizingPath
+    let project = try checks.require(
+      store.projects.first { $0.configurationPath == configuration },
+      "created project")
+
+    store.removeProject(project)
+
+    try checks.expect(
+      !store.projects.contains { $0.configurationPath == configuration },
+      "project removed from list")
+    try checks.expect(
+      !store.projectConfigurationPaths.contains(where: {
+        ($0 as NSString).standardizingPath == configuration
+      }),
+      "configuration unregistered")
+    try checks.expect(
+      FileManager.default.fileExists(atPath: configuration),
+      "YAML left on disk")
+  }
+
   checks.test("archived session can be edited") {
     let store = makeStore()
     let archived = try checks.require(store.archivedSessions.first, "missing archive")

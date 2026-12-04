@@ -115,12 +115,14 @@ public struct RootView: View {
     case .archived:
       if let session = store.selectedArchivedSession {
         ArchivedDetailView(session: session)
+      } else if let forward = store.selectedArchivedForward {
+        ArchivedForwardDetailView(session: forward)
       } else {
         EmptyStateView(
           symbolName: "trash",
           title: "Nothing archived",
           message:
-            "Sessions terminated from the app are kept here, ready to be restored with a single click."
+            "Sessions and port forwards terminated from the app are kept here, ready to be restored with a single click."
         )
         .background(Theme.detailBackground)
       }

@@ -102,7 +102,9 @@ public struct SidebarView: View {
           store.section = section
           if !store.searchText.isEmpty { store.searchText = "" }
           if section == .archived, store.selectedArchivedID == nil {
-            store.selectedArchivedID = store.archivedSessions.first?.identifier
+            store.selectedArchivedID =
+              store.archivedSessions.first?.identifier
+              ?? store.archivedForwards.first?.archiveEntryID
           }
         }
       }
@@ -114,7 +116,7 @@ public struct SidebarView: View {
     case .sync: return store.syncSessions.count
     case .forwarding: return store.forwardingSessions.count
     case .projects: return store.projects.count
-    case .archived: return store.archivedSessions.count
+    case .archived: return store.archivedItemCount
     }
   }
 

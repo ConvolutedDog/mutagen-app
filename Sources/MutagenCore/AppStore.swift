@@ -296,6 +296,7 @@ public final class AppStore: ObservableObject {
   /// Sessions that were terminated from the app but kept around so that they
   /// can be restored without re-entering their endpoints.
   @Published public var archivedSessions: [ArchivedSession]
+  @Published public var archivedForwards: [ArchivedForwardingSession]
   /// Local display names, keyed by session identifier.
   ///
   /// The Mutagen daemon cannot rename a session, so the app keeps its own
@@ -403,13 +404,16 @@ public final class AppStore: ObservableObject {
     let local = localStore.load()
     self.sessionAliases = local.aliases
     self.archivedSessions = archivedSessions ?? local.archived
+    self.archivedForwards = local.archivedForwards ?? []
     self.projectDirectories = local.projectDirectories ?? []
     self.projectConfigurationPaths = local.projectConfigurationPaths ?? []
 
     self.selectedSyncID = self.syncSessions.first?.identifier
     self.selectedForwardID = self.forwardingSessions.first?.identifier
     self.selectedProjectID = self.projects.first?.id
-    self.selectedArchivedID = self.archivedSessions.first?.identifier
+    self.selectedArchivedID =
+      self.archivedSessions.first?.identifier
+      ?? self.archivedForwards.first?.archiveEntryID
 
     if isLive {
       applyAliases()
@@ -531,10 +535,24 @@ public final class AppStore: ObservableObject {
     return projects.first { $0.id == selectedProjectID }
   }
 
-  /// The archived session shown in the detail pane.
+  /// The archived sync session shown in the detail pane.
   public var selectedArchivedSession: ArchivedSession? {
-    guard let selectedArchivedID else { return nil }
+    guard let selectedArchivedID, !selectedArchivedID.hasPrefix("forward:") else { return nil }
     return archivedSessions.first { $0.identifier == selectedArchivedID }
+  }
+
+  /// The archived port forward shown in the detail pane.
+  public var selectedArchivedForward: ArchivedForwardingSession? {
+    guard let selectedArchivedID,
+      selectedArchivedID.hasPrefix("forward:")
+    else { return nil }
+    let identifier = String(selectedArchivedID.dropFirst("forward:".count))
+    return archivedForwards.first { $0.identifier == identifier }
+  }
+
+  /// Combined archive count for the sidebar badge.
+  public var archivedItemCount: Int {
+    archivedSessions.count + archivedForwards.count
   }
 
   public var attentionCount: Int {
@@ -661,6 +679,7 @@ public final class AppStore: ObservableObject {
     let contents = LocalStore.Contents(
       aliases: sessionAliases,
       archived: archivedSessions,
+      archivedForwards: archivedForwards,
       projectDirectories: projectDirectories,
       projectConfigurationPaths: projectConfigurationPaths
     )
@@ -1111,10 +1130,31 @@ public final class AppStore: ObservableObject {
   public func deleteArchived(_ archived: ArchivedSession) {
     archivedSessions.removeAll { $0.identifier == archived.identifier }
     if selectedArchivedID == archived.identifier {
-      selectedArchivedID = archivedSessions.first?.identifier
+      selectedArchivedID = firstArchiveSelectionID()
     }
     persistLocalState()
     notify("Deleted “\(archived.name)” from the archive")
+  }
+
+  /// Unregisters a project from the app without deleting its YAML on disk.
+  public func removeProject(_ project: MutagenProject) {
+    let path = project.configurationPath.map { ($0 as NSString).standardizingPath }
+    let directory = (project.path as NSString).standardizingPath
+    if let path {
+      projectConfigurationPaths.removeAll { ($0 as NSString).standardizingPath == path }
+    }
+    let stillHasConfigInDirectory = projectConfigurationPaths.contains {
+      (($0 as NSString).deletingLastPathComponent as NSString).standardizingPath == directory
+    }
+    if !stillHasConfigInDirectory {
+      projectDirectories.removeAll { ($0 as NSString).standardizingPath == directory }
+    }
+    projects.removeAll { $0.id == project.id }
+    if selectedProjectID == project.id || selectedProjectID == path {
+      selectedProjectID = projects.first?.id
+    }
+    persistLocalState()
+    notify("Removed “\(project.name)” from the app (YAML left on disk)")
   }
 
   /// Replaces the saved configuration of an archived session.
@@ -1343,17 +1383,77 @@ public final class AppStore: ObservableObject {
   }
 
   public func terminate(_ session: ForwardingSession) {
+    let archive = ArchivedForwardingSession(session: session)
     guard isLive else {
       forwardingSessions.removeAll { $0.identifier == session.identifier }
+      archiveForward(archive)
       if selectedForwardID == session.identifier {
         selectedForwardID = forwardingSessions.first?.identifier
       }
-      lastActionMessage = "Terminated “\(session.title)”"
+      lastActionMessage = "Terminated “\(session.title)” — moved to the archive"
       return
     }
-    perform(successMessage: "Terminated “\(session.title)”") { backend in
+    perform(
+      successMessage: "Terminated “\(session.title)” — moved to the archive",
+      onSuccess: { self.archiveForward(archive) }
+    ) { backend in
       try backend.terminateForwardingSession(session.identifier)
     }
+  }
+
+  /// Puts a terminated port forward into the archive.
+  private func archiveForward(_ session: ArchivedForwardingSession) {
+    if let index = archivedForwards.firstIndex(where: { $0.identifier == session.identifier }) {
+      archivedForwards[index] = session
+    } else {
+      archivedForwards.insert(session, at: 0)
+    }
+    persistLocalState()
+  }
+
+  /// Recreates an archived port forward with the daemon.
+  public func restoreForward(_ archived: ArchivedForwardingSession) {
+    let draft = archived.restoreDraft
+    if let message = forwardingDuplicateMessage(for: draft) {
+      notify(message, isError: true)
+      return
+    }
+    guard isLive else {
+      archivedForwards.removeAll { $0.identifier == archived.identifier }
+      if selectedArchivedID == archived.archiveEntryID {
+        selectedArchivedID = firstArchiveSelectionID()
+      }
+      createForwarding(from: draft)
+      return
+    }
+    perform(
+      successMessage: "Restarted “\(archived.name)”",
+      onSuccess: {
+        self.archivedForwards.removeAll { $0.identifier == archived.identifier }
+        if self.selectedArchivedID == archived.archiveEntryID {
+          self.selectedArchivedID = self.firstArchiveSelectionID()
+        }
+        self.persistLocalState()
+        self.section = .forwarding
+      }
+    ) { backend in
+      _ = try backend.createForwardingSession(from: draft)
+    }
+  }
+
+  /// Removes an archived port forward for good.
+  public func deleteArchivedForward(_ archived: ArchivedForwardingSession) {
+    archivedForwards.removeAll { $0.identifier == archived.identifier }
+    if selectedArchivedID == archived.archiveEntryID {
+      selectedArchivedID = firstArchiveSelectionID()
+    }
+    persistLocalState()
+    notify("Deleted “\(archived.name)” from the archive")
+  }
+
+  private func firstArchiveSelectionID() -> String? {
+    if let sync = archivedSessions.first { return sync.identifier }
+    return archivedForwards.first?.archiveEntryID
   }
 
   // MARK: Forwarding editing
