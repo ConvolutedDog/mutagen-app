@@ -107,7 +107,7 @@ func checkUpdates(_ checks: CheckRunner) {
       _ = try UpdateSupport.decodeRelease(from: Data(json.utf8))
       try checks.expect(false, "expected missing asset failure")
     } catch let error as UpdateError {
-      try checks.equal(error, .missingAsset("zip"), "missing zip")
+      try checks.equal(error, .missingAsset("MutagenApp-0.2.0.zip"), "missing zip")
     }
   }
 }

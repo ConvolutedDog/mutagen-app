@@ -98,14 +98,18 @@ public struct MutagenBackend: Sendable {
 
   /// Loads the current state of the daemon.
   public func load(
-    projectSearchRoots: [String] = ProjectDiscovery.defaultSearchRoots
+    projectSearchRoots: [String] = ProjectDiscovery.defaultSearchRoots,
+    registeredConfigurationPaths: [String] = []
   ) throws -> MutagenSnapshot {
     let sync = try cli.syncSessions()
     let forwards = try cli.forwardingSessions()
     let projects = ProjectCatalog.build(
-      configurations: ProjectDiscovery.discover(searchRoots: projectSearchRoots),
+      configurations: ProjectDiscovery.discover(
+        searchRoots: projectSearchRoots,
+        registeredConfigurationPaths: registeredConfigurationPaths),
       syncSessions: sync,
-      forwardingSessions: forwards
+      forwardingSessions: forwards,
+      orphanSearchRoots: projectSearchRoots
     )
     return MutagenSnapshot(
       syncSessions: sync,

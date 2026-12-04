@@ -111,7 +111,10 @@ public enum YAMLExport {
         merged[key] = value
       }
     }
-    return merged
+    // Never re-emit the live project id — starting the export as a new project
+    // would otherwise recreate sessions labeled with a dead identifier.
+    merged.removeValue(forKey: MutagenProjectLabel.key)
+    return merged.filter { !$0.key.isEmpty && !$0.value.isEmpty }
   }
 
   private static func appendLabels(
@@ -119,10 +122,13 @@ public enum YAMLExport {
     to lines: inout [String],
     indent: Int
   ) {
-    guard !labels.isEmpty else { return }
+    let cleaned = labels.filter {
+      !$0.key.isEmpty && !$0.value.isEmpty && $0.key != MutagenProjectLabel.key
+    }
+    guard !cleaned.isEmpty else { return }
     let pad = String(repeating: " ", count: indent)
     lines.append("\(pad)labels:")
-    for (key, value) in labels.sorted(by: { $0.key < $1.key }) where !key.isEmpty {
+    for (key, value) in cleaned.sorted(by: { $0.key < $1.key }) {
       lines.append("\(pad)  \(key): \(quote(value))")
     }
   }

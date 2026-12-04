@@ -81,6 +81,29 @@ func checkProjects(_ checks: CheckRunner) {
     try checks.equal(found[0].isRunning, true, "custom yaml running")
   }
 
+  checks.test("project discovery keeps registered -f YAML after the lock is gone") {
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("MutagenProjectRegisteredYAML-\(UUID().uuidString)")
+    let folder = root.appendingPathComponent("workspace")
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let yaml = folder.appendingPathComponent("my-sync.yml")
+    try "sync: {}\n".write(to: yaml, atomically: true, encoding: .utf8)
+
+    let withoutRegistration = ProjectDiscovery.discover(
+      searchRoots: [folder.path], maximumDepth: 1)
+    try checks.equal(withoutRegistration.count, 0, "custom yaml needs a lock or registration")
+
+    let registered = ProjectDiscovery.discover(
+      searchRoots: [],
+      registeredConfigurationPaths: [yaml.path],
+      maximumDepth: 1)
+    try checks.equal(registered.count, 1, "registered yaml survives without lock")
+    try checks.equal(
+      registered[0].configurationPath, yaml.standardizedFileURL.path, "registered path")
+    try checks.equal(registered[0].isRunning, false, "no lock means stopped")
+  }
+
   checks.test("project catalog resolves orphans via machine-wide lock locator") {
     let root = FileManager.default.temporaryDirectory
       .appendingPathComponent("MutagenProjectOrphanResolve-\(UUID().uuidString)")

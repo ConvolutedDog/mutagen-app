@@ -344,6 +344,8 @@ public final class AppStore: ObservableObject {
   @Published public var forwardingDraft = ForwardingDraft()
   @Published public var showForwardAdvanced = false
   @Published public var projectDirectories: [String]
+  /// Explicit project YAML paths, including custom `-f` names.
+  @Published public var projectConfigurationPaths: [String]
   @Published public var projectDraft = ProjectDraft()
   @Published public var projectStartNoGlobalConfiguration = false
 
@@ -362,6 +364,8 @@ public final class AppStore: ObservableObject {
   private var toastDismissal: Task<Void, Never>?
   /// The loop that keeps the visible state in sync with the daemon.
   private var refreshTask: Task<Void, Never>?
+  /// Monotonic load id so only the latest reload applies / clears `isLoading`.
+  private var loadGeneration = 0
 
   /// How often the live state is refreshed, in seconds.
   public static let refreshInterval: Double = 5
@@ -400,6 +404,7 @@ public final class AppStore: ObservableObject {
     self.sessionAliases = local.aliases
     self.archivedSessions = archivedSessions ?? local.archived
     self.projectDirectories = local.projectDirectories ?? []
+    self.projectConfigurationPaths = local.projectConfigurationPaths ?? []
 
     self.selectedSyncID = self.syncSessions.first?.identifier
     self.selectedForwardID = self.forwardingSessions.first?.identifier
@@ -578,7 +583,10 @@ public final class AppStore: ObservableObject {
     guard dataSource == .live else { return }
     let backend = self.backend
     let projectSearchRoots = ProjectDiscovery.defaultSearchRoots + projectDirectories
-    if showLoading, !isLoading {
+    let registeredConfigurationPaths = projectConfigurationPaths
+    loadGeneration += 1
+    let generation = loadGeneration
+    if showLoading {
       isLoading = true
     }
     if loadError != nil {
@@ -587,9 +595,15 @@ public final class AppStore: ObservableObject {
     Task { [weak self] in
       // The CLI blocks, so it must not run on the main actor.
       let result = await Task.detached(priority: .userInitiated) {
-        Result { try backend.load(projectSearchRoots: projectSearchRoots) }
+        Result {
+          try backend.load(
+            projectSearchRoots: projectSearchRoots,
+            registeredConfigurationPaths: registeredConfigurationPaths)
+        }
       }.value
       guard let self else { return }
+      // A newer reload started while this one was in flight — discard.
+      guard generation == self.loadGeneration else { return }
       if self.isLoading {
         self.isLoading = false
       }
@@ -647,10 +661,53 @@ public final class AppStore: ObservableObject {
     let contents = LocalStore.Contents(
       aliases: sessionAliases,
       archived: archivedSessions,
-      projectDirectories: projectDirectories
+      projectDirectories: projectDirectories,
+      projectConfigurationPaths: projectConfigurationPaths
     )
     Task.detached(priority: .utility) {
       store.save(contents)
+    }
+  }
+
+  /// Remembers a project YAML path (and its directory) so it survives Terminate.
+  @discardableResult
+  private func registerProjectConfigurationPath(_ path: String) -> Bool {
+    let standardized = (path as NSString).standardizingPath
+    guard !standardized.isEmpty else { return false }
+    let directory = (standardized as NSString).deletingLastPathComponent
+    var changed = false
+    if !projectConfigurationPaths.contains(standardized) {
+      projectConfigurationPaths.append(standardized)
+      changed = true
+    }
+    if !projectDirectories.contains(directory) {
+      projectDirectories.append(directory)
+      changed = true
+    }
+    if changed {
+      persistLocalState()
+    }
+    return changed
+  }
+
+  /// Persists configuration paths discovered via orphan / Spotlight resolve.
+  private func rememberResolvedConfigurations(from projects: [MutagenProject]) {
+    var changed = false
+    for project in projects {
+      guard let path = project.configurationPath else { continue }
+      let standardized = (path as NSString).standardizingPath
+      let directory = (standardized as NSString).deletingLastPathComponent
+      if !projectConfigurationPaths.contains(standardized) {
+        projectConfigurationPaths.append(standardized)
+        changed = true
+      }
+      if !projectDirectories.contains(directory) {
+        projectDirectories.append(directory)
+        changed = true
+      }
+    }
+    if changed {
+      persistLocalState()
     }
   }
 
@@ -663,6 +720,8 @@ public final class AppStore: ObservableObject {
       currentDaemon: daemon,
       incoming: snapshot
     )
+
+    rememberResolvedConfigurations(from: snapshot.projects)
 
     if unchanged {
       return
@@ -1163,8 +1222,10 @@ public final class AppStore: ObservableObject {
   public func projectDuplicateMessage(for draft: ProjectDraft) -> String? {
     DuplicateCheck.projectDuplicateMessage(
       directory: draft.expandedDirectory,
+      configurationPath: draft.configurationPath,
       projects: projects,
-      registeredDirectories: projectDirectories
+      registeredDirectories: projectDirectories,
+      registeredConfigurationPaths: projectConfigurationPaths
     )
   }
 
@@ -1449,18 +1510,19 @@ public final class AppStore: ObservableObject {
     activeSheet = .editProject(project)
   }
 
-  /// Registers a directory that already contains a `mutagen.yml`.
+  /// Registers a directory that already contains a project YAML.
+  ///
+  /// Prefers `mutagen.yml`; otherwise accepts a single `*.yml` / `*.yaml` so
+  /// custom `-f` layouts can be added without Locate YAML.
   public func addProjectDirectory(_ path: String) {
     let directory = (path as NSString).expandingTildeInPath
-    let configuration = (directory as NSString).appendingPathComponent("mutagen.yml")
-    guard FileManager.default.fileExists(atPath: configuration) else {
-      notify("No mutagen.yml was found in \(directory).", isError: true)
+    guard let configuration = Self.preferredConfiguration(in: directory) else {
+      notify(
+        "No mutagen.yml (or single .yml/.yaml) was found in \(directory).",
+        isError: true)
       return
     }
-    if !projectDirectories.contains(directory) {
-      projectDirectories.append(directory)
-      persistLocalState()
-    }
+    registerProjectConfigurationPath(configuration)
     activeSheet = nil
     section = .projects
     selectedProjectID = configuration
@@ -1486,15 +1548,31 @@ public final class AppStore: ObservableObject {
         isError: true)
       return
     }
-    let directory = (path as NSString).deletingLastPathComponent
-    if !projectDirectories.contains(directory) {
-      projectDirectories.append(directory)
-      persistLocalState()
-    }
+    registerProjectConfigurationPath(path)
     section = .projects
     selectedProjectID = path
     notify("Linked \((path as NSString).lastPathComponent)")
     reload()
+  }
+
+  /// Picks `mutagen.yml`, otherwise the sole YAML file in a directory.
+  private static func preferredConfiguration(in directory: String) -> String? {
+    let mutagenYml = (directory as NSString).appendingPathComponent(
+      ProjectDiscovery.configurationFileName)
+    if FileManager.default.fileExists(atPath: mutagenYml) {
+      return (mutagenYml as NSString).standardizingPath
+    }
+    let url = URL(fileURLWithPath: directory)
+    guard
+      let contents = try? FileManager.default.contentsOfDirectory(
+        at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+    else { return nil }
+    let yamlFiles = contents.filter {
+      let name = $0.lastPathComponent.lowercased()
+      return name.hasSuffix(".yml") || name.hasSuffix(".yaml")
+    }
+    guard yamlFiles.count == 1 else { return nil }
+    return yamlFiles[0].standardizedFileURL.path
   }
 
   @discardableResult
@@ -1515,12 +1593,8 @@ public final class AppStore: ObservableObject {
       notify(Self.message(for: error), isError: true)
       return false
     }
-    let directory = draft.expandedDirectory
     projectStartNoGlobalConfiguration = draft.noGlobalConfiguration
-    if !projectDirectories.contains(directory) {
-      projectDirectories.append(directory)
-      persistLocalState()
-    }
+    registerProjectConfigurationPath(path)
     activeSheet = nil
     section = .projects
     selectedProjectID = path
@@ -1529,7 +1603,7 @@ public final class AppStore: ObservableObject {
       let project = MutagenProject(
         id: path,
         name: draft.displayName,
-        path: directory,
+        path: draft.expandedDirectory,
         syncCount: draft.includeSync ? 1 : 0,
         forwardCount: draft.includeForward ? 1 : 0,
         lastRun: ISO8601DateFormatter().string(from: Date()),
@@ -1586,7 +1660,9 @@ public final class AppStore: ObservableObject {
     let noGlobalConfiguration = projectStartNoGlobalConfiguration
     performProject(project, success: "Restarted “\(project.name)”", running: true) {
       backend, path in
-      if project.isRunning { try? backend.terminateProject(configurationPath: path) }
+      if project.isRunning {
+        try backend.terminateProject(configurationPath: path)
+      }
       try backend.startProject(
         configurationPath: path,
         noGlobalConfiguration: noGlobalConfiguration)
@@ -1672,6 +1748,9 @@ public final class AppStore: ObservableObject {
           isError: true)
         return
       }
+      if let knownPath {
+        registerProjectConfigurationPath(knownPath)
+      }
       if let running, let index = projects.firstIndex(where: { $0.id == projectID }) {
         projects[index].isRunning = running
         if running, projects[index].identifier == nil {
@@ -1700,13 +1779,7 @@ public final class AppStore: ObservableObject {
           isError: true)
         return
       }
-      if knownPath == nil {
-        let directory = (path as NSString).deletingLastPathComponent
-        if !self.projectDirectories.contains(directory) {
-          self.projectDirectories.append(directory)
-          self.persistLocalState()
-        }
-      }
+      self.registerProjectConfigurationPath(path)
       self.perform(successMessage: success) { backend in
         try action(backend, path)
       }

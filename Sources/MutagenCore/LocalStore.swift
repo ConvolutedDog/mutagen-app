@@ -102,15 +102,23 @@ public final class LocalStore: @unchecked Sendable {
     public var archived: [ArchivedSession]
     /// Additional directories that contain a `mutagen.yml` project file.
     public var projectDirectories: [String]?
+    /// Explicit project YAML paths (including custom `-f` names).
+    ///
+    /// Directories alone are not enough: after Terminate the sibling `.lock`
+    /// disappears and discovery would miss `custom.yml` unless the path itself
+    /// is remembered.
+    public var projectConfigurationPaths: [String]?
 
     public init(
       aliases: [String: String] = [:],
       archived: [ArchivedSession] = [],
-      projectDirectories: [String] = []
+      projectDirectories: [String] = [],
+      projectConfigurationPaths: [String] = []
     ) {
       self.aliases = aliases
       self.archived = archived
       self.projectDirectories = projectDirectories
+      self.projectConfigurationPaths = projectConfigurationPaths
     }
   }
 

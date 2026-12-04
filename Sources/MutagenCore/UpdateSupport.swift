@@ -225,20 +225,12 @@ public enum UpdateSupport {
       payload.tagName.lowercased().hasPrefix("v")
       ? String(payload.tagName.dropFirst()) : payload.tagName
     let expectedZip = "MutagenApp-\(rawVersion).zip"
-    guard
-      let zip =
-        payload.assets.first(where: { $0.name == expectedZip })
-        ?? payload.assets.first(where: { $0.name.lowercased().hasSuffix(".zip") })
-    else {
-      throw UpdateError.missingAsset("zip")
+    guard let zip = payload.assets.first(where: { $0.name == expectedZip }) else {
+      throw UpdateError.missingAsset(expectedZip)
     }
     let expectedChecksum = zip.name + ".sha256"
-    guard
-      let checksum =
-        payload.assets.first(where: { $0.name == expectedChecksum })
-        ?? payload.assets.first(where: { $0.name.lowercased().hasSuffix(".sha256") })
-    else {
-      throw UpdateError.missingAsset("sha256")
+    guard let checksum = payload.assets.first(where: { $0.name == expectedChecksum }) else {
+      throw UpdateError.missingAsset(expectedChecksum)
     }
     let title = payload.name.flatMap { $0.isEmpty ? nil : $0 } ?? payload.tagName
     return UpdateRelease(

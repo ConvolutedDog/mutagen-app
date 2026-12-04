@@ -117,12 +117,16 @@ public enum ProjectDiscovery {
 
   /// Directories scanned for project YAML when no better signal exists.
   ///
-  /// Only the process working directory is included. Do not guess personal
-  /// folders (`Downloads`, `Desktop`, `Projects`, …): running projects are
-  /// resolved via lock-file content (Spotlight), and users can register folders
-  /// or use Locate YAML for anything else.
+  /// Uses the process working directory only when it looks like a real project
+  /// tree. Finder-launched apps often have cwd `/`, which would otherwise burn
+  /// the BFS budget walking the whole volume every reload. Prefer registered
+  /// YAML paths / folders and Spotlight lock lookup for everything else.
   public static var defaultSearchRoots: [String] {
-    [FileManager.default.currentDirectoryPath]
+    let cwd = (FileManager.default.currentDirectoryPath as NSString).standardizingPath
+    guard cwd != "/", !cwd.isEmpty else { return [] }
+    let home = (NSHomeDirectory() as NSString).standardizingPath
+    guard cwd == home || cwd.hasPrefix(home + "/") else { return [] }
+    return [cwd]
   }
 
   /// Directories that are never descended into.
@@ -139,17 +143,26 @@ public enum ProjectDiscovery {
   ///
   /// - Parameters:
   ///   - searchRoots: The directories to scan.
+  ///   - registeredConfigurationPaths: Explicit YAML paths (including custom
+  ///     `-f` names) that must stay visible even when no sibling `.lock` exists.
   ///   - maximumDepth: How deep to descend below each root.
   ///   - fileManager: The file manager used to access the filesystem.
   /// - Returns: The discovered project configurations, sorted by path.
   public static func discover(
     searchRoots: [String] = defaultSearchRoots,
+    registeredConfigurationPaths: [String] = [],
     maximumDepth: Int = 3,
     fileManager: FileManager = .default
   ) -> [MutagenProjectConfiguration] {
     var seenDirectories = Set<String>()
     var discovered: [MutagenProjectConfiguration] = []
     var visitedCount = 0
+
+    for path in registeredConfigurationPaths {
+      if let configuration = configuration(atPath: path, fileManager: fileManager) {
+        discovered.append(configuration)
+      }
+    }
 
     for root in searchRoots {
       let standardizedRoot = (root as NSString).standardizingPath
@@ -223,6 +236,19 @@ public enum ProjectDiscovery {
 
     return discover(searchRoots: searchRoots, maximumDepth: maximumDepth, fileManager: fileManager)
       .first { $0.identifier == trimmed }
+  }
+
+  /// Loads a project configuration from an absolute YAML path, with or without a lock.
+  public static func configuration(
+    atPath path: String,
+    fileManager: FileManager = .default
+  ) -> MutagenProjectConfiguration? {
+    let standardized = (path as NSString).standardizingPath
+    let url = URL(fileURLWithPath: standardized)
+    return configuration(
+      named: url.lastPathComponent,
+      in: url.deletingLastPathComponent(),
+      fileManager: fileManager)
   }
 
   /// Builds a configuration from a `<yaml>.lock` path when the lock body matches.

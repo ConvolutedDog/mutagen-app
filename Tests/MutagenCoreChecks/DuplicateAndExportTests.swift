@@ -6,11 +6,13 @@ func checkDuplicatesAndExports(_ checks: CheckRunner) {
     id: String = "sync_1",
     name: String,
     alpha: String,
-    beta: String
+    beta: String,
+    labels: [String: String] = [:]
   ) -> SyncSession {
     SyncSession(
       identifier: id,
       name: name,
+      labels: labels,
       status: .watching,
       alpha: SyncEndpoint(transport: .local, path: alpha, connected: true),
       beta: SyncEndpoint(transport: .ssh, host: "example.com", path: beta, connected: true)
@@ -95,6 +97,15 @@ func checkDuplicatesAndExports(_ checks: CheckRunner) {
     let registered = DuplicateCheck.projectDuplicateMessage(
       directory: "/tmp/other", projects: [], registeredDirectories: ["/tmp/other/"])
     try checks.expect(registered != nil, "registered directory")
+
+    let secondYAML = DuplicateCheck.projectDuplicateMessage(
+      directory: "/tmp/aurora",
+      configurationPath: "/tmp/aurora/other.yml",
+      projects: [project],
+      registeredDirectories: ["/tmp/aurora"],
+      registeredConfigurationPaths: ["/tmp/aurora/mutagen.yml"]
+    )
+    try checks.expect(secondYAML == nil, "second -f yaml in same folder is allowed")
   }
 
   checks.test("editing a session does not conflict with itself") {
@@ -257,6 +268,22 @@ func checkDuplicatesAndExports(_ checks: CheckRunner) {
     try checks.expect(yaml.contains("labels:"), "labels section")
     try checks.expect(yaml.contains("tier: \"data\""), "label entry")
     try checks.expect(!yaml.contains("# labels:"), "not a comment")
+  }
+
+  checks.test("YAML export strips live project identity labels") {
+    let sync = makeSync(
+      name: "website",
+      alpha: "/tmp/a",
+      beta: "/srv/a",
+      labels: [
+        MutagenProjectLabel.key: "proj_dead",
+        "env": "prod",
+      ]
+    )
+    let yaml = YAMLExport.sync(session: sync)
+    try checks.expect(!yaml.contains(MutagenProjectLabel.key), "no project id label")
+    try checks.expect(!yaml.contains("proj_dead"), "no project id value")
+    try checks.expect(yaml.contains("env: \"prod\""), "keeps user labels")
   }
 
   checks.test("project export uses the stored configuration") {

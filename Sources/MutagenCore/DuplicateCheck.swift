@@ -99,18 +99,43 @@ public enum DuplicateCheck {
     return nil
   }
 
-  /// Compares a project directory with the projects already known to the app.
+  /// Compares a project configuration path with projects already known to the app.
+  ///
+  /// Uniqueness is keyed on the YAML path so multiple `-f` configs in one
+  /// folder are allowed. When `configurationPath` is omitted, the conventional
+  /// `directory/mutagen.yml` path is assumed (create-project flow).
   public static func projectDuplicateMessage(
     directory: String,
+    configurationPath: String? = nil,
     projects: [MutagenProject],
-    registeredDirectories: [String]
+    registeredDirectories: [String],
+    registeredConfigurationPaths: [String] = []
   ) -> String? {
-    let candidate = canonicalLocalPath(directory)
-    if let project = projects.first(where: { canonicalLocalPath($0.path) == candidate }) {
-      return "The folder is already used by the project “\(project.name)”."
+    let candidateDirectory = canonicalLocalPath(directory)
+    let candidatePath = canonicalLocalPath(
+      configurationPath
+        ?? (directory as NSString).appendingPathComponent(ProjectDiscovery.configurationFileName)
+    )
+    if let project = projects.first(where: {
+      guard let path = $0.configurationPath else { return false }
+      return canonicalLocalPath(path) == candidatePath
+    }) {
+      return "The configuration is already used by the project “\(project.name)”."
     }
-    if registeredDirectories.contains(where: { canonicalLocalPath($0) == candidate }) {
-      return "That folder is already registered as a project."
+    if registeredConfigurationPaths.contains(where: { canonicalLocalPath($0) == candidatePath }) {
+      return "That configuration is already registered as a project."
+    }
+    // Legacy directory-only registrations (pre path persistence) still collide
+    // with creating conventional mutagen.yml in that folder.
+    if configurationPath == nil {
+      let registeredInDirectory = registeredConfigurationPaths.filter {
+        canonicalLocalPath(($0 as NSString).deletingLastPathComponent) == candidateDirectory
+      }
+      if registeredInDirectory.isEmpty,
+        registeredDirectories.contains(where: { canonicalLocalPath($0) == candidateDirectory })
+      {
+        return "That folder is already registered as a project."
+      }
     }
     return nil
   }

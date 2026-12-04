@@ -17,7 +17,8 @@ func checkStorageAndPolicies(_ checks: CheckRunner) {
     let contents = LocalStore.Contents(
       aliases: ["sync_1": "Local Name"],
       archived: [archived],
-      projectDirectories: ["/tmp/projects"]
+      projectDirectories: ["/tmp/projects"],
+      projectConfigurationPaths: ["/tmp/projects/custom.yml"]
     )
     let store = LocalStore(url: url)
     store.save(contents)
@@ -26,6 +27,8 @@ func checkStorageAndPolicies(_ checks: CheckRunner) {
     try checks.equal(loaded.aliases, ["sync_1": "Local Name"], "aliases")
     try checks.equal(loaded.archived.first?.name, "old", "archived session")
     try checks.equal(loaded.projectDirectories, ["/tmp/projects"], "project roots")
+    try checks.equal(
+      loaded.projectConfigurationPaths, ["/tmp/projects/custom.yml"], "project yaml paths")
   }
 
   checks.test("local store falls back to empty contents") {
@@ -114,6 +117,19 @@ func checkStorageAndPolicies(_ checks: CheckRunner) {
         currentDaemon: daemon,
         incoming: changed),
       "daemon change is detected")
+
+    var aliased = sync
+    if !aliased.isEmpty {
+      aliased[0].localAlias = "My Alias"
+    }
+    try checks.expect(
+      SnapshotDiff.isUnchanged(
+        currentSync: aliased,
+        currentForwards: forwards,
+        currentProjects: projects,
+        currentDaemon: daemon,
+        incoming: snapshot),
+      "local aliases are ignored for churn")
   }
 
   checks.test("accessory policy follows visible main windows") {
