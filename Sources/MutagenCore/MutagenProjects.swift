@@ -102,17 +102,17 @@ public struct MutagenProjectConfiguration: Sendable, Hashable {
 
 /// Locates Mutagen project configuration files on the local filesystem.
 ///
-/// Mutagen itself has no notion of a project registry: a project is simply a
-/// directory holding a `mutagen.yml` file, and it only becomes visible to the
-/// daemon while it is running. The app therefore scans the usual workspace
-/// directories for configuration files and reads the sibling lock file, which
-/// Mutagen uses to store the identifier of the running project.
+/// Mutagen itself has no notion of a project registry: a project is a YAML
+/// file (commonly `mutagen.yml`, but any path passed to
+/// `mutagen project start -f`) plus an optional sibling `.lock` file that
+/// stores the running project identifier. The app scans the usual workspace
+/// directories for those files.
 public enum ProjectDiscovery {
 
-  /// The name of a project configuration file.
+  /// The conventional project configuration file name.
   public static let configurationFileName = "mutagen.yml"
 
-  /// The name of the lock file that accompanies a project configuration file.
+  /// The lock file that accompanies the conventional configuration file.
   public static let lockFileName = configurationFileName + ".lock"
 
   /// The directories that are scanned for projects by default.
@@ -120,6 +120,9 @@ public enum ProjectDiscovery {
     let home = FileManager.default.homeDirectoryForCurrentUser.path
     var roots = [FileManager.default.currentDirectoryPath]
     roots.append(contentsOf: [
+      home + "/Desktop",
+      home + "/Downloads",
+      home + "/Documents",
       home + "/Projects",
       home + "/Developer",
       home + "/Development",
@@ -130,6 +133,9 @@ public enum ProjectDiscovery {
       home + "/workspace",
       home + "/work",
       home + "/repos",
+      home + "/Github",
+      home + "/Desktop/Github",
+      home + "/Documents/Github",
     ])
     return roots
   }
@@ -157,7 +163,7 @@ public enum ProjectDiscovery {
     fileManager: FileManager = .default
   ) -> [MutagenProjectConfiguration] {
     var seenDirectories = Set<String>()
-    var configurations: [MutagenProjectConfiguration] = []
+    var discovered: [MutagenProjectConfiguration] = []
     var visitedCount = 0
 
     for root in searchRoots {
@@ -179,8 +185,9 @@ public enum ProjectDiscovery {
         let directoryPath = url.standardizedFileURL.path
         guard seenDirectories.insert(directoryPath).inserted else { continue }
 
-        if let configuration = configuration(at: url, fileManager: fileManager) {
-          configurations.append(configuration)
+        let found = configurations(in: url, fileManager: fileManager)
+        if !found.isEmpty {
+          discovered.append(contentsOf: found)
           // A directory that holds a project configuration is not scanned any
           // deeper, because nested projects are not a thing in Mutagen.
           continue
@@ -202,34 +209,103 @@ public enum ProjectDiscovery {
       }
     }
 
-    return configurations.sorted { $0.configurationPath < $1.configurationPath }
+    return uniqueConfigurations(discovered)
   }
 
-  /// Reads the project configuration in a directory, if there is one.
-  private static func configuration(
-    at directory: URL, fileManager: FileManager
+  /// Locates the configuration whose lock file stores `identifier`.
+  public static func resolveConfiguration(
+    matchingIdentifier identifier: String,
+    searchRoots: [String] = defaultSearchRoots,
+    maximumDepth: Int = 4,
+    fileManager: FileManager = .default
   ) -> MutagenProjectConfiguration? {
-    let configurationURL = directory.appendingPathComponent(configurationFileName)
-    guard let text = try? String(contentsOf: configurationURL, encoding: .utf8) else {
+    let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return nil }
+    return discover(searchRoots: searchRoots, maximumDepth: maximumDepth, fileManager: fileManager)
+      .first { $0.identifier == trimmed }
+  }
+
+  /// Reads every recognizable project configuration in a directory.
+  ///
+  /// Includes the conventional `mutagen.yml` and any `*.yml` / `*.yaml` that
+  /// has a sibling `.lock` file (the pattern used by `mutagen project start -f`).
+  private static func configurations(
+    in directory: URL, fileManager: FileManager
+  ) -> [MutagenProjectConfiguration] {
+    var results: [MutagenProjectConfiguration] = []
+    var claimedNames = Set<String>()
+
+    if let standard = configuration(
+      named: configurationFileName, in: directory, fileManager: fileManager)
+    {
+      results.append(standard)
+      claimedNames.insert(configurationFileName)
+    }
+
+    guard
+      let contents = try? fileManager.contentsOfDirectory(
+        at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+    else { return results }
+
+    for item in contents {
+      let name = item.lastPathComponent
+      guard name.hasSuffix(".yml.lock") || name.hasSuffix(".yaml.lock") else { continue }
+      let configurationName = String(name.dropLast(".lock".count))
+      guard claimedNames.insert(configurationName).inserted else { continue }
+      if let configuration = configuration(
+        named: configurationName, in: directory, fileManager: fileManager)
+      {
+        results.append(configuration)
+      }
+    }
+    return results
+  }
+
+  /// Reads one named project configuration file in a directory, if present.
+  private static func configuration(
+    named fileName: String, in directory: URL, fileManager: FileManager
+  ) -> MutagenProjectConfiguration? {
+    let configurationURL = directory.appendingPathComponent(fileName)
+    guard fileManager.isReadableFile(atPath: configurationURL.path),
+      let text = try? String(contentsOf: configurationURL, encoding: .utf8)
+    else {
       return nil
     }
 
     // The lock file holds the identifier of the running project. An empty or
     // missing lock file means the project is not running.
-    let lockURL = directory.appendingPathComponent(lockFileName)
+    let lockURL = directory.appendingPathComponent(fileName + ".lock")
     let lockText =
       (try? String(contentsOf: lockURL, encoding: .utf8))?
       .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let identifier = lockText.isEmpty ? nil : lockText
+    let displayName =
+      fileName == configurationFileName
+      ? directory.lastPathComponent
+      : (fileName as NSString).deletingPathExtension
 
     return MutagenProjectConfiguration(
       directory: directory.standardizedFileURL.path,
-      name: directory.lastPathComponent,
+      name: displayName,
       configurationPath: configurationURL.standardizedFileURL.path,
       identifier: identifier,
       isRunning: identifier != nil,
       configurationText: text
     )
+  }
+
+  private static func uniqueConfigurations(_ configurations: [MutagenProjectConfiguration])
+    -> [MutagenProjectConfiguration]
+  {
+    var seen = Set<String>()
+    var unique: [MutagenProjectConfiguration] = []
+    for configuration in configurations.sorted(by: {
+      $0.configurationPath < $1.configurationPath
+    }) {
+      guard seen.insert(configuration.configurationPath).inserted else { continue }
+      unique.append(configuration)
+    }
+    return unique
   }
 }
 
@@ -247,12 +323,15 @@ public enum ProjectCatalog {
   public static func build(
     configurations: [MutagenProjectConfiguration],
     syncSessions: [SyncSession],
-    forwardingSessions: [ForwardingSession]
+    forwardingSessions: [ForwardingSession],
+    orphanSearchRoots: [String] = ProjectDiscovery.defaultSearchRoots
   ) -> [MutagenProject] {
     var projects: [MutagenProject] = []
     var claimedIdentifiers = Set<String>()
+    var claimedPaths = Set<String>()
 
     for configuration in configurations {
+      claimedPaths.insert(configuration.configurationPath)
       var sessionIdentifiers: [String] = []
       var syncCount = 0
       var forwardCount = 0
@@ -303,6 +382,27 @@ public enum ProjectCatalog {
         $0.labels[MutagenProjectLabel.key] == identifier
       }
       let lastRun = sync.map(\.creationTime).max() ?? ""
+      if let resolved = ProjectDiscovery.resolveConfiguration(
+        matchingIdentifier: identifier, searchRoots: orphanSearchRoots),
+        claimedPaths.insert(resolved.configurationPath).inserted
+      {
+        projects.append(
+          MutagenProject(
+            id: resolved.configurationPath,
+            name: resolved.name,
+            path: resolved.directory,
+            syncCount: sync.count,
+            forwardCount: forwards.count,
+            lastRun: lastRun,
+            identifier: identifier,
+            configurationPath: resolved.configurationPath,
+            isRunning: true,
+            sessionIdentifiers: sync.map(\.identifier) + forwards.map(\.identifier),
+            configurationText: resolved.configurationText
+          )
+        )
+        continue
+      }
       projects.append(
         MutagenProject(
           id: "orphan:\(identifier)",

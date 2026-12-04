@@ -108,30 +108,14 @@ private struct ForwardingRow: View {
           .font(.system(size: 10.5))
           .foregroundStyle(Theme.tertiaryText)
           .padding(.leading, 14)
-        HStack(spacing: 5) {
-          HStack(spacing: 4) {
-            Image(systemName: session.source.transport.symbolName)
-              .font(.system(size: 9, weight: .semibold))
-            Text(session.source.endpoint)
-              .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-              .lineLimit(1)
-              .truncationMode(.middle)
-          }
-          .foregroundStyle(Theme.secondaryText)
-          .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: 4) {
+          ForwardEndpointChip(endpoint: session.source)
           Image(systemName: "arrow.right")
             .font(.system(size: 8.5, weight: .bold))
             .foregroundStyle(Theme.tertiaryText)
-          HStack(spacing: 4) {
-            Image(systemName: session.destination.transport.symbolName)
-              .font(.system(size: 9, weight: .semibold))
-            Text(session.destination.endpoint)
-              .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-              .lineLimit(1)
-              .truncationMode(.middle)
-          }
-          .foregroundStyle(Theme.secondaryText)
-          .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(width: 16)
+          ForwardEndpointChip(endpoint: session.destination)
+          Spacer(minLength: 0)
         }
         .padding(.leading, 14)
       }
@@ -237,6 +221,7 @@ public struct ForwardingDetailView: View {
                 Image(systemName: "arrow.right")
                   .font(.system(size: 13, weight: .bold))
                   .foregroundStyle(Theme.accent)
+                  .frame(width: 16)
                 Text("forwarded")
                   .font(.system(size: 9))
                   .foregroundStyle(Theme.tertiaryText)

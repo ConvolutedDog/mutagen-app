@@ -168,6 +168,43 @@ public struct EndpointChip: View {
   }
 }
 
+/// A compact chip for one side of a port-forward route in the list.
+public struct ForwardEndpointChip: View {
+  var endpoint: ForwardingEndpoint
+
+  public init(endpoint: ForwardingEndpoint) {
+    self.endpoint = endpoint
+  }
+
+  private var label: String {
+    switch endpoint.transport {
+    case .local:
+      return endpoint.endpoint
+    case .ssh, .docker:
+      return endpoint.host ?? endpoint.endpoint
+    }
+  }
+
+  public var body: some View {
+    HStack(spacing: 4) {
+      Image(systemName: endpoint.transport.symbolName)
+        .font(.system(size: 9, weight: .semibold))
+      Text(label)
+        .font(.system(size: 10.5, weight: .medium))
+        .lineLimit(1)
+        .truncationMode(.middle)
+    }
+    .foregroundStyle(Theme.secondaryText)
+    .padding(.horizontal, 6)
+    .padding(.vertical, 3)
+    .frame(maxWidth: 150, alignment: .leading)
+    .background(
+      RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+        .fill(Theme.chipSurface)
+    )
+  }
+}
+
 // MARK: - Label Chip
 
 /// A key/value chip used for session labels.
@@ -479,12 +516,13 @@ public struct KeyValueRow: View {
         .font(.system(size: 11.5))
         .foregroundStyle(Theme.secondaryText)
         .frame(width: 132, alignment: .leading)
+        .lineLimit(1)
       Text(value)
         .font(.system(size: 11.5, weight: .medium, design: monospaced ? .monospaced : .default))
         .foregroundStyle(valueColor)
         .lineLimit(1)
         .truncationMode(.middle)
-      Spacer(minLength: 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
   }
 }

@@ -12,7 +12,7 @@ Run it with:
 ./build-script.sh test
 ```
 
-## Current checks (77)
+## Current checks (79)
 
 | Area | Coverage |
 | --- | --- |

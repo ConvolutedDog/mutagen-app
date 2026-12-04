@@ -59,6 +59,63 @@ func checkProjects(_ checks: CheckRunner) {
     try checks.equal(running[0].identifier, "proj_demo", "running identifier")
   }
 
+  checks.test("project discovery finds custom -f YAML names via lock files") {
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("MutagenProjectCustomYAML-\(UUID().uuidString)")
+    let folder = root.appendingPathComponent("Downloads")
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let yaml = folder.appendingPathComponent("tvm-latest-sync-test.yml")
+    try "sync:\n  demo:\n    alpha: \"./a\"\n    beta: \"./b\"\n".write(
+      to: yaml, atomically: true, encoding: .utf8)
+    try "proj_custom_lock_id\n".write(
+      to: folder.appendingPathComponent("tvm-latest-sync-test.yml.lock"),
+      atomically: true,
+      encoding: .utf8)
+
+    let found = ProjectDiscovery.discover(searchRoots: [root.path], maximumDepth: 2)
+    try checks.equal(found.count, 1, "custom yaml count")
+    try checks.equal(
+      found[0].configurationPath, yaml.standardizedFileURL.path, "custom yaml path")
+    try checks.equal(found[0].identifier, "proj_custom_lock_id", "lock id")
+    try checks.equal(found[0].isRunning, true, "custom yaml running")
+  }
+
+  checks.test("project catalog resolves orphan configs from lock search") {
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("MutagenProjectOrphanResolve-\(UUID().uuidString)")
+    let folder = root.appendingPathComponent("elsewhere")
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let yaml = folder.appendingPathComponent("custom-project.yml")
+    try "sync: {}\n".write(to: yaml, atomically: true, encoding: .utf8)
+    try "proj_orphan_resolve\n".write(
+      to: folder.appendingPathComponent("custom-project.yml.lock"),
+      atomically: true,
+      encoding: .utf8)
+
+    let sync = SyncSession(
+      identifier: "sync_orphan",
+      name: "orphan-sync",
+      labels: [MutagenProjectLabel.key: "proj_orphan_resolve"],
+      status: .watching,
+      alpha: SyncEndpoint(transport: .local, path: "/tmp/alpha", connected: true),
+      beta: SyncEndpoint(transport: .local, path: "/tmp/beta", connected: true)
+    )
+    let projects = ProjectCatalog.build(
+      configurations: [],
+      syncSessions: [sync],
+      forwardingSessions: [],
+      orphanSearchRoots: [root.path]
+    )
+    try checks.equal(projects.count, 1, "resolved orphan count")
+    try checks.equal(
+      projects[0].configurationPath, yaml.standardizedFileURL.path, "resolved path")
+    try checks.expect(projects[0].path != "Unknown location", "known path")
+    try checks.expect(
+      projects[0].configurationText?.contains("sync:") == true, "yaml text loaded")
+  }
+
   checks.test("project catalog attaches labeled sessions") {
     let configuration = MutagenProjectConfiguration(
       directory: "/tmp/aurora",

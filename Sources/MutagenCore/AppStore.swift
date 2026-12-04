@@ -1627,9 +1627,25 @@ public final class AppStore: ObservableObject {
     running: Bool? = nil,
     _ action: @escaping @Sendable (MutagenBackend, String) throws -> Void
   ) {
-    guard let path = project.configurationPath else {
-      notify("This project has no configuration file.", isError: true)
+    let resolvedPath =
+      project.configurationPath
+      ?? project.identifier.flatMap {
+        ProjectDiscovery.resolveConfiguration(
+          matchingIdentifier: $0,
+          searchRoots: ProjectDiscovery.defaultSearchRoots + projectDirectories
+        )?.configurationPath
+      }
+    guard let path = resolvedPath else {
+      notify(
+        "This project has no configuration file. Start it with mutagen project start -f <file>, or open the folder that contains the YAML so Mutagen can discover it.",
+        isError: true)
       return
+    }
+    if project.configurationPath == nil {
+      let directory = (path as NSString).deletingLastPathComponent
+      if !projectDirectories.contains(directory) {
+        projectDirectories.append(directory)
+      }
     }
     guard isLive else {
       if let running, let index = projects.firstIndex(where: { $0.id == project.id }) {

@@ -52,6 +52,9 @@ public struct SessionDetailView: View {
             Text(session.identifier)
               .font(.system(size: 10.5, design: .monospaced))
               .foregroundStyle(Theme.tertiaryText)
+              .lineLimit(1)
+              .truncationMode(.middle)
+              .layoutPriority(1)
             ForEach(session.labels.sorted(by: { $0.key < $1.key }), id: \.key) { key, value in
               LabelChip(key: key, value: value)
             }
@@ -466,9 +469,9 @@ public struct EndpointCard: View {
         Text(endpoint.path)
           .font(.system(size: 11.5, weight: .medium, design: .monospaced))
           .foregroundStyle(Theme.primaryText)
-          .lineLimit(2)
+          .lineLimit(1)
           .truncationMode(.middle)
-          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.horizontal, 14)
           .padding(.top, 6)
 
