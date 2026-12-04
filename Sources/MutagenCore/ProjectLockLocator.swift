@@ -37,7 +37,8 @@ public struct SpotlightProjectLockLocator: ProjectLockLocator {
     guard process.terminationStatus == 0 else { return [] }
     let data = stdout.fileHandleForReading.readDataToEndOfFile()
     let text = String(decoding: data, as: UTF8.self)
-    return text
+    return
+      text
       .split(whereSeparator: \.isNewline)
       .map(String.init)
       .filter { $0.hasSuffix(".lock") }

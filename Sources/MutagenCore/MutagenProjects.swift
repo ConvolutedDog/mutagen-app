@@ -250,8 +250,9 @@ public enum ProjectDiscovery {
     let configurationURL = URL(fileURLWithPath: configurationPath)
     let directory = configurationURL.deletingLastPathComponent()
     let fileName = configurationURL.lastPathComponent
-    guard let configuration = configuration(
-      named: fileName, in: directory, fileManager: fileManager)
+    guard
+      let configuration = configuration(
+        named: fileName, in: directory, fileManager: fileManager)
     else { return nil }
     if let expectedIdentifier {
       let trimmed = expectedIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
