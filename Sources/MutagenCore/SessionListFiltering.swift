@@ -45,8 +45,8 @@ public enum SessionListFiltering {
       session.alpha.host ?? "",
       session.beta.host ?? "",
     ] + labelTokens(session.labels))
-      .joined(separator: " ")
-      .lowercased()
+    .joined(separator: " ")
+    .lowercased()
   }
 
   private static func forwardHaystack(_ session: ForwardingSession) -> String {
@@ -63,8 +63,8 @@ public enum SessionListFiltering {
       session.destination.host ?? "",
       session.lastError ?? "",
     ] + labelTokens(session.labels))
-      .joined(separator: " ")
-      .lowercased()
+    .joined(separator: " ")
+    .lowercased()
   }
 
   private static func labelTokens(_ labels: [String: String]) -> [String] {
