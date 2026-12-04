@@ -78,6 +78,21 @@ func checkUpdates(_ checks: CheckRunner) {
       "writable install guidance")
   }
 
+  checks.test("update accepts ad-hoc signatures only when current install is ad-hoc") {
+    try checks.expect(
+      UpdateSupport.acceptsCodeSignature(
+        candidatePassesStrict: true, currentPassesStrict: false),
+      "Developer ID candidate always ok")
+    try checks.expect(
+      UpdateSupport.acceptsCodeSignature(
+        candidatePassesStrict: false, currentPassesStrict: false),
+      "ad-hoc can replace ad-hoc")
+    try checks.expect(
+      !UpdateSupport.acceptsCodeSignature(
+        candidatePassesStrict: false, currentPassesStrict: true),
+      "ad-hoc must not replace Developer ID")
+  }
+
   checks.test("update release decoding rejects missing zip assets") {
     let json = """
       {

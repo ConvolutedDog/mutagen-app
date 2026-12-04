@@ -150,10 +150,26 @@ public enum UpdateError: LocalizedError, Equatable {
     case .bundleMismatch(let expected, let actual):
       return "The downloaded app has bundle identifier \(actual), expected \(expected)."
     case .signatureFailed:
-      return "The downloaded app failed code-signature verification."
+      return
+        "The downloaded app failed code-signature verification. GitHub ad-hoc builds can only update an ad-hoc install; a Developer ID build cannot be replaced by an ad-hoc zip."
     case .installFailed:
       return "The update could not be installed."
     }
+  }
+}
+
+extension UpdateSupport {
+  /// Whether a candidate app's code signature is acceptable for in-app update.
+  ///
+  /// Early GitHub Releases are often ad-hoc signed and fail `codesign --strict`.
+  /// Those builds may still update an equally ad-hoc installation; they must not
+  /// replace a Developer ID / notarized install.
+  public static func acceptsCodeSignature(
+    candidatePassesStrict: Bool,
+    currentPassesStrict: Bool
+  ) -> Bool {
+    if candidatePassesStrict { return true }
+    return !currentPassesStrict
   }
 }
 

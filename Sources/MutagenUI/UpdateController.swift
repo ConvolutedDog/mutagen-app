@@ -312,15 +312,29 @@ public final class UpdateController: ObservableObject {
       throw UpdateError.bundleMismatch(
         expected: expectedBundleIdentifier, actual: bundleIdentifier)
     }
+    let candidateStrict = Self.passesStrictCodeSign(app)
+    let currentStrict = Self.passesStrictCodeSign(Bundle.main.bundleURL)
+    guard
+      UpdateSupport.acceptsCodeSignature(
+        candidatePassesStrict: candidateStrict,
+        currentPassesStrict: currentStrict)
+    else {
+      throw UpdateError.signatureFailed
+    }
+  }
+
+  private static func passesStrictCodeSign(_ app: URL) -> Bool {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
     process.arguments = ["--verify", "--deep", "--strict", app.path]
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
-    try process.run()
-    process.waitUntilExit()
-    guard process.terminationStatus == 0 else {
-      throw UpdateError.signatureFailed
+    do {
+      try process.run()
+      process.waitUntilExit()
+      return process.terminationStatus == 0
+    } catch {
+      return false
     }
   }
 

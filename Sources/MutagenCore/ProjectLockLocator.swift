@@ -21,24 +21,20 @@ public struct SpotlightProjectLockLocator: ProjectLockLocator {
     let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return [] }
 
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
-    // Content query: the lock file's body is exactly the project identifier.
-    process.arguments = [trimmed]
-    let stdout = Pipe()
-    process.standardOutput = stdout
-    process.standardError = FileHandle.nullDevice
+    // Bound the Spotlight query so a stalled mdfind cannot freeze Terminate /
+    // reload on the main actor or a worker thread.
+    let output: ShellOutput
     do {
-      try process.run()
-      process.waitUntilExit()
+      output = try ShellCommand.run(
+        "/usr/bin/mdfind",
+        arguments: [trimmed],
+        timeout: 5
+      )
     } catch {
       return []
     }
-    guard process.terminationStatus == 0 else { return [] }
-    let data = stdout.fileHandleForReading.readDataToEndOfFile()
-    let text = String(decoding: data, as: UTF8.self)
     return
-      text
+      output.standardOutput
       .split(whereSeparator: \.isNewline)
       .map(String.init)
       .filter { $0.hasSuffix(".lock") }

@@ -1656,28 +1656,19 @@ public final class AppStore: ObservableObject {
     running: Bool? = nil,
     _ action: @escaping @Sendable (MutagenBackend, String) throws -> Void
   ) {
-    let resolvedPath =
-      project.configurationPath
-      ?? project.identifier.flatMap {
-        ProjectDiscovery.resolveConfiguration(
-          matchingIdentifier: $0,
-          searchRoots: ProjectDiscovery.defaultSearchRoots + projectDirectories
-        )?.configurationPath
-      }
-    guard let path = resolvedPath else {
-      notify(
-        "This project has no configuration file. Start it with mutagen project start -f <file>, or open the folder that contains the YAML so Mutagen can discover it.",
-        isError: true)
-      return
-    }
-    if project.configurationPath == nil {
-      let directory = (path as NSString).deletingLastPathComponent
-      if !projectDirectories.contains(directory) {
-        projectDirectories.append(directory)
-      }
-    }
+    let knownPath = project.configurationPath
+    let identifier = project.identifier
+    let roots = ProjectDiscovery.defaultSearchRoots + projectDirectories
+    let projectID = project.id
+
     guard isLive else {
-      if let running, let index = projects.firstIndex(where: { $0.id == project.id }) {
+      guard knownPath != nil || identifier != nil else {
+        notify(
+          "This project has no configuration file. Use Locate YAML to link the file passed to mutagen project start -f.",
+          isError: true)
+        return
+      }
+      if let running, let index = projects.firstIndex(where: { $0.id == projectID }) {
         projects[index].isRunning = running
         if running, projects[index].identifier == nil {
           projects[index].identifier = "proj_demo"
@@ -1686,8 +1677,35 @@ public final class AppStore: ObservableObject {
       notify(success)
       return
     }
-    perform(successMessage: success) { backend in
-      try action(backend, path)
+
+    // Resolve lock files off the main actor — Spotlight can take hundreds of ms.
+    Task { [weak self] in
+      let resolved = await Task.detached(priority: .userInitiated) { () -> String? in
+        if let knownPath { return knownPath }
+        guard let identifier else { return nil }
+        return ProjectDiscovery.resolveConfiguration(
+          matchingIdentifier: identifier,
+          searchRoots: roots
+        )?.configurationPath
+      }.value
+
+      guard let self else { return }
+      guard let path = resolved else {
+        self.notify(
+          "This project has no configuration file. Use Locate YAML to choose the file passed to mutagen project start -f.",
+          isError: true)
+        return
+      }
+      if knownPath == nil {
+        let directory = (path as NSString).deletingLastPathComponent
+        if !self.projectDirectories.contains(directory) {
+          self.projectDirectories.append(directory)
+          self.persistLocalState()
+        }
+      }
+      self.perform(successMessage: success) { backend in
+        try action(backend, path)
+      }
     }
   }
 }
