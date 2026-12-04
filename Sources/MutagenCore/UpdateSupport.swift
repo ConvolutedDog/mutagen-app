@@ -171,6 +171,47 @@ extension UpdateSupport {
     if candidatePassesStrict { return true }
     return !currentPassesStrict
   }
+
+  /// Shell script that replaces the running app after it exits.
+  ///
+  /// Always reopens something on failure/timeout so a cancelled or stuck quit
+  /// does not leave the user without a launchable bundle.
+  public static var installScriptSource: String {
+    """
+    #!/bin/sh
+    pid="$1"
+    target="$2"
+    source="$3"
+    work="$4"
+    backup="$work/backup.app"
+    i=0
+    while kill -0 "$pid" 2>/dev/null; do
+      i=$((i + 1))
+      if [ "$i" -gt 300 ]; then
+        /usr/bin/open "$target" 2>/dev/null || /usr/bin/open "$source" 2>/dev/null || true
+        exit 1
+      fi
+      /bin/sleep 0.2
+    done
+    if ! /bin/mv "$target" "$backup"; then
+      /usr/bin/open "$target" 2>/dev/null || true
+      exit 1
+    fi
+    if /usr/bin/ditto "$source" "$target"; then
+      /usr/bin/xattr -dr com.apple.quarantine "$target" 2>/dev/null || true
+      /usr/bin/open "$target"
+      /bin/rm -rf "$backup" "$work"
+    else
+      /bin/rm -rf "$target"
+      if /bin/mv "$backup" "$target"; then
+        /usr/bin/open "$target"
+      else
+        /usr/bin/open "$backup" 2>/dev/null || /usr/bin/open "$source" 2>/dev/null || true
+      fi
+      exit 1
+    fi
+    """
+  }
 }
 
 /// Helpers shared by the updater and the test suite.

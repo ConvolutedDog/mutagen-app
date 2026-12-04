@@ -75,7 +75,7 @@ public struct ProjectYAMLSheet: View {
               )
             SecondaryButton(title: "Save & Run", symbolName: "play.fill") {
               guard project.configurationPath != nil else { return }
-              store.updateProjectYAML(project, text: draft.text)
+              guard store.updateProjectYAML(project, text: draft.text) else { return }
               DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                 store.runProjectCommand(project, command: draft.command)
               }
@@ -128,8 +128,9 @@ public struct ProjectYAMLSheet: View {
       Spacer()
       SecondaryButton(title: "Cancel", action: { dismiss() })
       PrimaryButton(title: "Save YAML", symbolName: "checkmark") {
-        store.updateProjectYAML(project, text: draft.text)
-        dismiss()
+        if store.updateProjectYAML(project, text: draft.text) {
+          dismiss()
+        }
       }
     }
     .padding(.horizontal, 20)

@@ -336,8 +336,9 @@ public struct NewProjectView: View {
           store.duplicateWarning = message
           return
         }
-        store.createProject(from: store.projectDraft)
-        dismiss()
+        if store.createProject(from: store.projectDraft) {
+          dismiss()
+        }
       }
     }
     .padding(.horizontal, 20)

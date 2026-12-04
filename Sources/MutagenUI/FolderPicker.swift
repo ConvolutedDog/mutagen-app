@@ -25,11 +25,10 @@ public enum FolderPicker {
     panel.canChooseFiles = true
     panel.canChooseDirectories = false
     panel.allowsMultipleSelection = false
-    if let yaml = UTType(filenameExtension: "yml") {
-      panel.allowedContentTypes = [yaml, .plainText]
-    } else {
-      panel.allowedContentTypes = [.plainText]
-    }
+    var types: [UTType] = [.plainText]
+    if let yml = UTType(filenameExtension: "yml") { types.insert(yml, at: 0) }
+    if let yaml = UTType(filenameExtension: "yaml") { types.insert(yaml, at: 0) }
+    panel.allowedContentTypes = types
     panel.allowsOtherFileTypes = true
     panel.prompt = "Choose"
     panel.message = title

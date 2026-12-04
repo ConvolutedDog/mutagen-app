@@ -312,7 +312,7 @@ private struct MenuBarContentView: View {
     }
     Button {
       showMainWindow()
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+      waitUntilMainWindowVisible {
         updates.checkForUpdates()
       }
     } label: {
@@ -525,8 +525,29 @@ private struct MenuBarContentView: View {
     case .forward: name = AppDelegate.openNewForwardNotification
     case .project: name = AppDelegate.openNewProjectNotification
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+    waitUntilMainWindowVisible {
       NotificationCenter.default.post(name: name, object: nil)
+    }
+  }
+
+  /// Waits until the main window is actually visible before running `action`.
+  ///
+  /// Menu-bar actions used to fire after a fixed delay; on a cold Space reopen
+  /// that was often too early and the create/update sheet never appeared.
+  private func waitUntilMainWindowVisible(
+    attempts: Int = 40,
+    action: @escaping () -> Void
+  ) {
+    if MainWindowPresenter.hasVisibleMainWindow() {
+      action()
+      return
+    }
+    guard attempts > 0 else {
+      action()
+      return
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+      waitUntilMainWindowVisible(attempts: attempts - 1, action: action)
     }
   }
 

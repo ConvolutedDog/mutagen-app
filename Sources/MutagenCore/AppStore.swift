@@ -1497,22 +1497,23 @@ public final class AppStore: ObservableObject {
     reload()
   }
 
-  public func createProject(from draft: ProjectDraft) {
+  @discardableResult
+  public func createProject(from draft: ProjectDraft) -> Bool {
     guard draft.isValid else {
       notify("Choose a folder and fill in the required session fields.", isError: true)
-      return
+      return false
     }
     if let message = projectDuplicateMessage(for: draft) {
       duplicateWarning = message
       notify(message, isError: true)
-      return
+      return false
     }
     let path: String
     do {
       path = try draft.write()
     } catch {
       notify(Self.message(for: error), isError: true)
-      return
+      return false
     }
     let directory = draft.expandedDirectory
     projectStartNoGlobalConfiguration = draft.noGlobalConfiguration
@@ -1539,13 +1540,13 @@ public final class AppStore: ObservableObject {
       )
       projects.insert(project, at: 0)
       notify("Created “\(draft.displayName)”")
-      return
+      return true
     }
 
     guard draft.startAfterCreate else {
       notify("Created “\(draft.displayName)”")
       reload()
-      return
+      return true
     }
 
     let backend = self.backend
@@ -1568,6 +1569,7 @@ public final class AppStore: ObservableObject {
       }
       self.reload()
     }
+    return true
   }
 
   public func startProject(_ project: MutagenProject) {
@@ -1635,19 +1637,21 @@ public final class AppStore: ObservableObject {
   }
 
   /// Replaces a project's YAML file.
-  public func updateProjectYAML(_ project: MutagenProject, text: String) {
+  @discardableResult
+  public func updateProjectYAML(_ project: MutagenProject, text: String) -> Bool {
     guard let path = project.configurationPath else {
       notify("This project has no editable configuration file.", isError: true)
-      return
+      return false
     }
     do {
       try text.write(toFile: path, atomically: true, encoding: .utf8)
     } catch {
       notify(error.localizedDescription, isError: true)
-      return
+      return false
     }
     notify("Saved \(project.name)/mutagen.yml")
     reload()
+    return true
   }
 
   private func performProject(

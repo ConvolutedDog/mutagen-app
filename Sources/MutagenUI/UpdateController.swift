@@ -28,6 +28,9 @@ public final class UpdateController: ObservableObject {
   private let lastCheckKey = "mutagen.update.lastCheck"
   private let automaticCheckInterval: TimeInterval = 6 * 60 * 60
   private var activeTask: Task<Void, Never>?
+  /// Release retained while a download/install is in flight so Cancel can
+  /// restore `.available` instead of wiping the update banner.
+  private var installingRelease: UpdateRelease?
   /// Development-only token for testing a private repository. Never embed a
   /// token in a distributed build; end users require a public release feed.
   private let developmentToken =
@@ -136,6 +139,7 @@ public final class UpdateController: ObservableObject {
     }
     let work = FileManager.default.temporaryDirectory
       .appendingPathComponent("MutagenUpdate-\(UUID().uuidString)", isDirectory: true)
+    installingRelease = release
     state = .downloading(progress: 0)
     activeTask?.cancel()
     activeTask = Task { [weak self] in
@@ -153,6 +157,7 @@ public final class UpdateController: ObservableObject {
         }
         let (checksumData, checksumResponse) = try await URLSession.shared.data(
           for: checksumRequest)
+        try Task.checkCancellation()
         try self.validate(checksumResponse)
         guard
           let expected = UpdateSupport.checksumToken(
@@ -164,27 +169,44 @@ public final class UpdateController: ObservableObject {
         guard actual.caseInsensitiveCompare(expected) == .orderedSame else {
           throw UpdateError.checksumMismatch
         }
+        try Task.checkCancellation()
 
         let unpacked = work.appendingPathComponent("unpacked", isDirectory: true)
         try FileManager.default.createDirectory(
           at: unpacked, withIntermediateDirectories: true)
         try self.unzip(zip, to: unpacked)
+        try Task.checkCancellation()
         let newApp = try self.appBundle(in: unpacked)
         try self.validate(
           newApp,
           expectedVersion: release.version,
           expectedBundleIdentifier: self.expectedBundleIdentifier)
+        try Task.checkCancellation()
 
         let script = try self.makeInstallScript(in: work)
+        try Task.checkCancellation()
         try self.spawnInstaller(
           script: script, target: target, source: newApp, work: work)
+        self.installingRelease = nil
         state = .installing
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
           NSApp.terminate(nil)
         }
       } catch {
         try? FileManager.default.removeItem(at: work)
-        guard !Task.isCancelled else { return }
+        let cancelled =
+          Task.isCancelled
+          || error is CancellationError
+          || (error as? URLError)?.code == .cancelled
+        if cancelled {
+          // cancelDownload may already have restored `.available`.
+          if case .downloading = self.state, let release = self.installingRelease {
+            self.state = .available(release)
+          }
+          self.installingRelease = nil
+          return
+        }
+        self.installingRelease = nil
         self.state = .failed(self.message(for: error))
         self.isPresented = true
       }
@@ -197,8 +219,13 @@ public final class UpdateController: ObservableObject {
 
   public func cancelDownload() {
     guard case .downloading = state else { return }
+    let release = installingRelease
     activeTask?.cancel()
-    state = .idle
+    if let release {
+      state = .available(release)
+    } else {
+      state = .idle
+    }
   }
 
   public func dismissBanner() {
@@ -340,35 +367,7 @@ public final class UpdateController: ObservableObject {
 
   private func makeInstallScript(in work: URL) throws -> URL {
     let script = work.appendingPathComponent("install.sh")
-    let contents = """
-      #!/bin/sh
-      pid="$1"
-      target="$2"
-      source="$3"
-      work="$4"
-      backup="$work/backup.app"
-      i=0
-      while kill -0 "$pid" 2>/dev/null; do
-        i=$((i + 1))
-        [ "$i" -gt 300 ] && exit 1
-        /bin/sleep 0.2
-      done
-      if ! /bin/mv "$target" "$backup"; then
-        /usr/bin/open "$target"
-        exit 1
-      fi
-      if /usr/bin/ditto "$source" "$target"; then
-        /usr/bin/xattr -dr com.apple.quarantine "$target" 2>/dev/null || true
-        /usr/bin/open "$target"
-        /bin/rm -rf "$backup" "$work"
-      else
-        /bin/rm -rf "$target"
-        /bin/mv "$backup" "$target"
-        /usr/bin/open "$target"
-        exit 1
-      fi
-      """
-    try contents.write(to: script, atomically: true, encoding: .utf8)
+    try UpdateSupport.installScriptSource.write(to: script, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes(
       [.posixPermissions: 0o755], ofItemAtPath: script.path)
     return script
