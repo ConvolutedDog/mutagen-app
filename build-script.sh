@@ -637,11 +637,21 @@ cmd_bundle() {
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp "$ROOT/.build/$cfg/$APP_NAME" "$app/Contents/MacOS/$APP_NAME"
   # SwiftPM resource bundles (branding images) must travel with the app.
-  local resource_bundle
+  # AppArtwork resolves these from Contents/Resources without calling
+  # Bundle.module (which fatalErrors on classic swift-build accessors).
+  local resource_bundle bundle_count=0
+  shopt -s nullglob
   for resource_bundle in "$ROOT/.build/$cfg/"*.bundle; do
-    [[ -e "$resource_bundle" ]] || continue
-    cp -R "$resource_bundle" "$app/Contents/Resources/"
+    ditto "$resource_bundle" "$app/Contents/Resources/$(basename "$resource_bundle")"
+    bundle_count=$((bundle_count + 1))
   done
+  shopt -u nullglob
+  if [[ "$bundle_count" -eq 0 ]]; then
+    die "no SwiftPM *.bundle found under .build/$cfg — branding resources would crash at launch"
+  fi
+  if [[ ! -e "$app/Contents/Resources/MutagenApp_MutagenUI.bundle" ]]; then
+    die "MutagenApp_MutagenUI.bundle missing from Contents/Resources after packaging"
+  fi
   if [[ -f "$ROOT/Resources/Branding/AppIcon.icns" ]]; then
     cp "$ROOT/Resources/Branding/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
   fi
